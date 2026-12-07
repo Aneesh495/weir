@@ -182,6 +182,10 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=10000, help="Number of events to verify")
     parser.add_argument("--skew", type=int, default=200, help="Maximum out-of-order latency jitter in ms")
     args = parser.parse_args()
+    if args.count < 1:
+        parser.error("--count must be at least 1")
+    if args.skew < 0:
+        parser.error("--skew must be nonnegative")
 
     success = run_verification(num_events=args.count, max_delay_ms=args.skew)
     if not success:
