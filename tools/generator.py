@@ -146,6 +146,10 @@ def main():
     parser.add_argument("--jitter", type=float, default=2.0, help="Out-of-order jitter in seconds")
     parser.add_argument("--output", type=str, default="", help="Output file path (default: stdout)")
     args = parser.parse_args()
+    if args.count < 0:
+        parser.error("--count must be non-negative")
+    if not math.isfinite(args.jitter) or args.jitter < 0:
+        parser.error("--jitter must be finite and non-negative")
 
     if args.domain == "fleet":
         generator = generate_fleet_telemetry(args.count, args.jitter)
