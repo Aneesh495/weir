@@ -10,6 +10,7 @@ Orchestrates full cross-subsystem verification:
 5. Verifies binary network wire protocol framing and CRC32 payload checksumming.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -32,6 +33,14 @@ def run_step(step_name: str, cmd: List[str], cwd: str) -> Tuple[bool, float, str
         print("    STDOUT:", res.stdout[-500:])
         print("    STDERR:", res.stderr[-500:])
         return False, elapsed, res.stderr
+
+
+def has_exact_event_count(output: str, expected: int) -> bool:
+    """Check the generator's JSON Lines contract, not just its exit status."""
+    try:
+        return len([json.loads(line) for line in output.splitlines()]) == expected
+    except json.JSONDecodeError:
+        return False
 
 
 def main() -> None:
@@ -60,7 +69,12 @@ def main() -> None:
     results: List[Tuple[str, bool, float]] = []
 
     for name, cmd in steps:
-        passed, elapsed, _ = run_step(name, cmd, cwd=repo_root)
+        passed, elapsed, output = run_step(name, cmd, cwd=repo_root)
+        if passed and cmd[1] == "tools/generator.py":
+            expected = int(cmd[cmd.index("--count") + 1])
+            passed = has_exact_event_count(output, expected)
+            if not passed:
+                print(f"    [FAILED] Expected {expected} JSON records from the generator")
         results.append((name, passed, elapsed))
         if not passed:
             all_passed = False

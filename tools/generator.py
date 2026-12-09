@@ -50,13 +50,15 @@ def generate_fleet_telemetry(num_events: int, jitter_sec: float = 2.0) -> Genera
 
 
 def generate_market_trades(num_events: int, inject_wash_trade: bool = True) -> Generator[Dict[str, Any], None, None]:
-    """Generates financial market trades and optionally injects wash-trading patterns."""
+    """Generates exactly num_events trades, including the optional final two-event pattern."""
     symbols = ["NVDA", "AAPL", "MSFT", "GOOGL", "AMZN"]
     traders = [f"trader_{i:02d}" for i in range(1, 8)]
     base_prices = {"NVDA": 490.0, "AAPL": 185.0, "MSFT": 420.0, "GOOGL": 140.0, "AMZN": 175.0}
     base_time = int(time.time() * 1000)
+    include_pair = inject_wash_trade and num_events >= 2
+    ordinary_count = num_events - 2 if include_pair else num_events
 
-    for i in range(num_events):
+    for i in range(ordinary_count):
         sym = random.choice(symbols)
         trader = random.choice(traders)
         side = "BUY" if random.random() > 0.5 else "SELL"
@@ -78,9 +80,9 @@ def generate_market_trades(num_events: int, inject_wash_trade: bool = True) -> G
         }
 
     # Inject an intentional wash-trade pattern if requested
-    if inject_wash_trade:
+    if include_pair:
         wash_trader = "rogue_trader_01"
-        t_now = base_time + (num_events * 100)
+        t_now = base_time + (ordinary_count * 100)
         yield {
             "key": "NVDA",
             "ts": t_now,
