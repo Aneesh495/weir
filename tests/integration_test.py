@@ -36,11 +36,24 @@ def run_step(step_name: str, cmd: List[str], cwd: str) -> Tuple[bool, float, str
 
 
 def has_exact_event_count(output: str, expected: int) -> bool:
-    """Check the generator's JSON Lines contract, not just its exit status."""
-    try:
-        return len([json.loads(line) for line in output.splitlines()]) == expected
-    except json.JSONDecodeError:
+    """Require the documented event envelope on every JSON Lines record."""
+    lines = output.splitlines()
+    if len(lines) != expected:
         return False
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            return False
+        if not (
+            isinstance(event, dict)
+            and isinstance(event.get("key"), str)
+            and type(event.get("ts")) is int
+            and event.get("tag") == "DataEvent"
+            and isinstance(event.get("payload"), dict)
+        ):
+            return False
+    return True
 
 
 def main() -> None:
@@ -74,7 +87,7 @@ def main() -> None:
             expected = int(cmd[cmd.index("--count") + 1])
             passed = has_exact_event_count(output, expected)
             if not passed:
-                print(f"    [FAILED] Expected {expected} JSON records from the generator")
+                print(f"    [FAILED] Expected {expected} valid DataEvent records from the generator")
         results.append((name, passed, elapsed))
         if not passed:
             all_passed = False
