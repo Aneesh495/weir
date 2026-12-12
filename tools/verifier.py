@@ -107,6 +107,33 @@ class StreamRuntimeSimulator:
 
 
 
+def compare_windows(
+    batch: Dict[Tuple[str, int, int], Dict[str, float]],
+    stream: Dict[Tuple[str, int, int], Dict[str, float]],
+) -> List[str]:
+    """Check both sets of window keys and every reported aggregate."""
+    discrepancies = []
+    for key in sorted(batch.keys() - stream.keys()):
+        discrepancies.append(f"Missing window in stream output: {key}")
+    for key in sorted(stream.keys() - batch.keys()):
+        discrepancies.append(f"Unexpected window in stream output: {key}")
+    for key in sorted(batch.keys() & stream.keys()):
+        golden = batch[key]
+        actual = stream[key]
+        for stat in ("count", "sum", "min", "max"):
+            expected, observed = golden[stat], actual[stat]
+            matches = (
+                math.isclose(expected, observed, rel_tol=0.0, abs_tol=1e-4)
+                if stat == "sum"
+                else expected == observed
+            )
+            if not matches:
+                discrepancies.append(
+                    f"{stat} mismatch for {key}: batch={expected}, stream={observed}"
+                )
+    return discrepancies
+
+
 def run_verification(num_events: int = 10000, max_delay_ms: int = 500) -> bool:
     """Executes differential verification comparing stream vs batch output."""
     print(f"[*] Initializing differential verification test suite ({num_events:,} events)...")
@@ -147,34 +174,15 @@ def run_verification(num_events: int = 10000, max_delay_ms: int = 500) -> bool:
 
     # 4. Strict Differential Assertions
     print("[*] Comparing streaming window results against batch golden reference...")
-    mismatches = 0
-    checked_windows = 0
+    discrepancies = compare_windows(golden_results, stream_results)
+    for issue in discrepancies:
+        print(f"[ERROR] {issue}")
 
-    for w_key, golden_val in golden_results.items():
-        checked_windows += 1
-        if w_key not in stream_results:
-            print(f"[ERROR] Window {w_key} missing from stream output!")
-            mismatches += 1
-            continue
-
-        stream_val = stream_results[w_key]
-
-        # Verify count
-        if golden_val["count"] != stream_val["count"]:
-            print(f"[ERROR] Count mismatch for {w_key}: batch={golden_val['count']}, stream={stream_val['count']}")
-            mismatches += 1
-
-        # Verify sum with floating point epsilon
-        if abs(golden_val["sum"] - stream_val["sum"]) > 1e-4:
-            print(f"[ERROR] Sum mismatch for {w_key}: batch={golden_val['sum']:.4f}, stream={stream_val['sum']:.4f}")
-            mismatches += 1
-
-    if mismatches == 0:
-        print(f"[SUCCESS] Differential verification PASSED! Checked {checked_windows:,} windows with 0 discrepancies.")
+    if not discrepancies:
+        print(f"[SUCCESS] Differential verification PASSED! Checked {len(golden_results):,} windows with 0 discrepancies.")
         return True
-    else:
-        print(f"[FAILED] Differential verification FAILED with {mismatches} discrepancies.")
-        return False
+    print(f"[FAILED] Differential verification FAILED with {len(discrepancies)} discrepancies.")
+    return False
 
 
 def main() -> None:
