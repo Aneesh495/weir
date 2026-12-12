@@ -45,6 +45,9 @@ jobs:
         run: |
           moon run cmd/main
 
+      - name: Test differential verifier rejection paths
+        run: python3 -m unittest discover -s tests -p test_verifier.py
+
       - name: Run Differential Stream vs Batch Verifier
         run: |
           python3 tools/verifier.py --count 10000
