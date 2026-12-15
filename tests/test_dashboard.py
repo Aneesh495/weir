@@ -24,6 +24,12 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(result.stdout.count("DISTRIBUTED STATEFUL RUNTIME TELEMETRY MONITOR"), 1)
                 self.assertEqual(result.stderr, "")
 
+    def test_static_snapshot_is_plain_text(self):
+        result = run_dashboard("--static")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Total Ingested Events:", result.stdout)
+        self.assertNotIn("\x1b", result.stdout)
+
     def test_live_mode_rejects_nonpositive_refresh_count(self):
         result = run_dashboard("--ticks", "0")
         self.assertEqual(result.returncode, 2)
