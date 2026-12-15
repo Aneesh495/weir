@@ -61,15 +61,12 @@ class StreamingDashboard:
         uptime = time.time() - self.start_time
         lines: List[str] = []
 
-        # Color codes
-        CYAN = "\033[96m"
-        GREEN = "\033[92m"
-        YELLOW = "\033[93m"
-        RED = "\033[91m"
-        MAGENTA = "\033[95m"
-        BOLD = "\033[1m"
-        DIM = "\033[2m"
-        RESET = "\033[0m"
+        # Static snapshots are also used in files and CI logs.
+        def color(code: int) -> str:
+            return f"\033[{code}m" if self.mode == "interactive" else ""
+
+        CYAN, GREEN, YELLOW, RED, MAGENTA = map(color, (96, 92, 93, 91, 95))
+        BOLD, RESET = color(1), color(0)
 
         lines.append(f"{BOLD}{CYAN}========================================================================================{RESET}")
         lines.append(f"{BOLD}{CYAN}   WEIR STREAMING ENGINE : DISTRIBUTED STATEFUL RUNTIME TELEMETRY MONITOR   {RESET}")
