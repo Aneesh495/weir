@@ -2,7 +2,7 @@
 """
 Terminal ANSI live telemetry monitor for the Weir streaming runtime.
 
-Visualizes runtime metrics including:
+Displays simulated metrics including:
 - Pipeline DAG execution topology and operator saturation
 - Event-time watermark lag and late record drops
 - LSM state backend statistics (MemTable, WAL, SSTable levels, Bloom filter hits)
@@ -26,7 +26,7 @@ class StreamingDashboard:
         self.frame = 0
         self.start_time = time.time()
 
-        # Simulated or streamed runtime state
+        # Simulated runtime state
         self.total_ingested = 1420500
         self.total_emitted = 1419800
         self.late_dropped = 42
@@ -65,13 +65,13 @@ class StreamingDashboard:
         def color(code: int) -> str:
             return f"\033[{code}m" if self.mode == "interactive" else ""
 
-        CYAN, GREEN, YELLOW, RED, MAGENTA = map(color, (96, 92, 93, 91, 95))
+        CYAN, YELLOW, RED, MAGENTA = map(color, (96, 93, 91, 95))
         BOLD, RESET = color(1), color(0)
 
         lines.append(f"{BOLD}{CYAN}========================================================================================{RESET}")
         lines.append(f"{BOLD}{CYAN}   WEIR STREAMING ENGINE : DISTRIBUTED STATEFUL RUNTIME TELEMETRY MONITOR   {RESET}")
         lines.append(f"{BOLD}{CYAN}========================================================================================{RESET}")
-        lines.append(f" {BOLD}Uptime:{RESET} {uptime:.1f}s  |  {BOLD}Status:{RESET} {GREEN}HEALTHY (ACTIVE){RESET}  |  {BOLD}Watermark Lag:{RESET} {YELLOW}14.2ms{RESET}  |  {BOLD}Clock:{RESET} Monotonic Event-Time")
+        lines.append(f" {BOLD}Uptime:{RESET} {uptime:.1f}s  |  {BOLD}Source:{RESET} {YELLOW}SIMULATED (no runtime connection){RESET}  |  {BOLD}Watermark Lag:{RESET} {YELLOW}14.2ms{RESET}  |  {BOLD}Clock:{RESET} Monotonic Event-Time")
         lines.append("----------------------------------------------------------------------------------------")
 
         # Top section: Pipeline Topology
@@ -129,7 +129,7 @@ class StreamingDashboard:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Weir Streaming Runtime Terminal Telemetry Monitor")
+    parser = argparse.ArgumentParser(description="Weir terminal dashboard demo with simulated telemetry")
     parser.add_argument("--static", action="store_true", help="Print single snapshot without looping")
     parser.add_argument("--ticks", type=int, default=3, help="Number of refresh cycles in live mode")
     args = parser.parse_args()

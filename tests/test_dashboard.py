@@ -30,6 +30,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Total Ingested Events:", result.stdout)
         self.assertNotIn("\x1b", result.stdout)
 
+    def test_snapshot_exposes_simulated_source_without_claiming_health(self):
+        result = run_dashboard("--static")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Source: SIMULATED (no runtime connection)", result.stdout)
+        self.assertNotIn("HEALTHY (ACTIVE)", result.stdout)
+
     def test_live_mode_rejects_nonpositive_refresh_count(self):
         result = run_dashboard("--ticks", "0")
         self.assertEqual(result.returncode, 2)

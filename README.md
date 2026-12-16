@@ -216,7 +216,7 @@ weir/
 ├── tests/
 │   └── integration_test.py     # Cross-subsystem end-to-end integration test runner
 ├── tools/
-│   ├── dashboard.py            # Terminal ANSI live telemetry monitor
+│   ├── dashboard.py            # Terminal dashboard with simulated telemetry
 │   ├── generator.py            # High-throughput synthetic telemetry generator
 │   └── verifier.py             # Differential stream vs batch golden verifier
 ├── types/
@@ -280,7 +280,8 @@ weir/
    # Measures RingBuffer, Bloom Filter, LSM MemTable, and pipeline latency percentiles
    ```
 
-6. **View Terminal Live Telemetry Dashboard:**
+6. **View the Terminal Dashboard Demo:**
+   The displayed metrics are simulated; this command does not connect to a Weir runtime.
    ```bash
    make dashboard
    # Or: python3 tools/dashboard.py
