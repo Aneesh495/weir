@@ -24,14 +24,14 @@ class StreamingDashboard:
     def __init__(self, mode: str = "interactive"):
         self.mode = mode
         self.frame = 0
-        self.start_time = time.time()
+        self.start_time = time.monotonic()
 
         # Simulated runtime state
         self.total_ingested = 1420500
         self.total_emitted = 1419800
         self.late_dropped = 42
         self.last_checkpoint_id = 18
-        self.last_checkpoint_time = time.time() - 4.2
+        self.last_checkpoint_time = self.start_time - 4.2
         self.lsm_memtable_entries = 1420
         self.lsm_sstables_l0 = 3
         self.lsm_sstables_l1 = 12
@@ -51,14 +51,14 @@ class StreamingDashboard:
         self.bloom_filter_hits += random.randint(800, 1500)
         self.bloom_filter_misses += random.randint(10, 40)
 
-        now = time.time()
+        now = time.monotonic()
         if now - self.last_checkpoint_time > 10.0:
             self.last_checkpoint_id += 1
             self.last_checkpoint_time = now
 
     def render(self) -> str:
         """Produces ANSI-formatted terminal dashboard screen."""
-        uptime = time.time() - self.start_time
+        uptime = time.monotonic() - self.start_time
         lines: List[str] = []
 
         # Static snapshots are also used in files and CI logs.
