@@ -57,8 +57,8 @@ class LatencyProfiler:
         self.latencies_ns.sort()
 
     def get_percentile(self, pct: float) -> float:
-        """Returns latency in microseconds for given percentile (0 to 100)."""
-        idx = int(len(self.latencies_ns) * (pct / 100.0))
+        """Returns the nearest-rank percentile in microseconds (0 to 100)."""
+        idx = math.ceil(len(self.latencies_ns) * pct / 100.0) - 1
         idx = min(max(idx, 0), len(self.latencies_ns) - 1)
         return self.latencies_ns[idx] / 1000.0
 
@@ -112,7 +112,7 @@ class LatencyProfiler:
 
         print("--- LATENCY PERCENTILES (per-record event-to-output) ---")
         print(f"  Min:             {min_lat:8.2f} us")
-        print(f"  p50 (Median):    {p50:8.2f} us")
+        print(f"  p50:             {p50:8.2f} us")
         print(f"  p90:             {p90:8.2f} us")
         print(f"  p95:             {p95:8.2f} us")
         print(f"  p99:             {p99:8.2f} us")
@@ -129,6 +129,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Weir End-to-End Latency Profiler")
     parser.add_argument("--samples", type=int, default=50_000, help="Number of records to profile")
     args = parser.parse_args()
+    if args.samples < 1:
+        parser.error("--samples must be positive")
 
     profiler = LatencyProfiler(sample_size=args.samples)
     profiler.run_profile()
