@@ -51,6 +51,9 @@ jobs:
       - name: Test dashboard CLI output
         run: python3 -m unittest discover -s tests -p test_dashboard.py
 
+      - name: Test latency profiler reporting
+        run: python3 -m unittest discover -s tests -p test_latency_profile.py
+
       - name: Run Differential Stream vs Batch Verifier
         run: |
           python3 tools/verifier.py --count 10000
