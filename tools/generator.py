@@ -152,6 +152,10 @@ def main():
         parser.error("--count must be non-negative")
     if not math.isfinite(args.jitter) or args.jitter < 0:
         parser.error("--jitter must be finite and non-negative")
+    # Keep millisecond offsets within the precise integer range of JSON consumers
+    # and reject oversized input before opening or truncating the output file.
+    if args.jitter > (2**52 - 1) // 1000:
+        parser.error("--jitter is too large to represent as millisecond offsets")
 
     if args.domain == "fleet":
         generator = generate_fleet_telemetry(args.count, args.jitter)
