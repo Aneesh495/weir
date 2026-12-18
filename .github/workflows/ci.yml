@@ -48,6 +48,9 @@ jobs:
       - name: Test differential verifier rejection paths
         run: python3 -m unittest discover -s tests -p test_verifier.py
 
+      - name: Test the synthetic generator CLI
+        run: python3 -m unittest discover -s tests -p test_generator.py
+
       - name: Test dashboard CLI output
         run: python3 -m unittest discover -s tests -p test_dashboard.py
 
