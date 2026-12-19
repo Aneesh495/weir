@@ -28,6 +28,14 @@ class LatencyProfileTests(unittest.TestCase):
                 self.assertIn("--samples must be positive", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
 
+    def test_cli_distinguishes_simulated_stage_times_from_runtime_latency(self):
+        result = subprocess.run([sys.executable, str(SCRIPT), "--samples", "3"],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SIMULATED (no MoonBit runtime)", result.stdout)
+        self.assertIn("Python stage time per synthetic event", result.stdout)
+        self.assertNotIn("END-TO-END PIPELINE LATENCY", result.stdout)
+
     def test_one_sample_emits_a_report(self):
         result = subprocess.run([sys.executable, str(SCRIPT), "--samples", "1"],
                                 capture_output=True, text=True, check=False)

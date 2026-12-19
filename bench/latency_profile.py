@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-End-to-end throughput and latency distribution profiler for Weir streaming pipelines.
+Throughput and latency profiler for a Python simulation of Weir pipeline stages.
 
-Measures event-to-output processing latency percentiles (p50, p90, p99, p99.9)
-under sustained multi-partition load with out-of-order event-time watermarking.
+Measures per-event stage timings in the simulation. It does not start or
+measure the MoonBit runtime, network transport, or emitted window results.
 """
 
 import argparse
@@ -104,13 +104,14 @@ class LatencyProfiler:
         max_lat = self.latencies_ns[-1] / 1000.0
 
         print("================================================================================")
-        print("          WEIR STREAMING ENGINE : END-TO-END PIPELINE LATENCY PROFILE           ")
+        print("          WEIR STREAMING ENGINE : SIMULATED PIPELINE LATENCY PROFILE           ")
         print("================================================================================")
+        print("Source:            SIMULATED (no MoonBit runtime)")
         print(f"Sample Events:     {self.sample_size:,}")
         print(f"Total Duration:    {self.total_elapsed_sec:.4f} seconds")
         print(f"Sustained Rate:    {throughput:,.0f} events/second ({throughput / 1000:,.1f}k EPS)\n")
 
-        print("--- LATENCY PERCENTILES (per-record event-to-output) ---")
+        print("--- LATENCY PERCENTILES (Python stage time per synthetic event) ---")
         print(f"  Min:             {min_lat:8.2f} us")
         print(f"  p50:             {p50:8.2f} us")
         print(f"  p90:             {p90:8.2f} us")
@@ -126,7 +127,7 @@ class LatencyProfiler:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Weir End-to-End Latency Profiler")
+    parser = argparse.ArgumentParser(description="Profile simulated Weir stages in Python (no MoonBit runtime)")
     parser.add_argument("--samples", type=int, default=50_000, help="Number of records to profile")
     args = parser.parse_args()
     if args.samples < 1:
