@@ -151,7 +151,7 @@ weir/
 │       └── ci.yml               # GitHub Actions CI workflow (Ubuntu & macOS)
 ├── bench/
 │   ├── bench_harness.py        # Microbenchmark harness for RingBuffer, Bloom, MemTable
-│   └── latency_profile.py      # End-to-end pipeline latency distribution profiler
+│   └── latency_profile.py      # Simulated Python pipeline latency profiler
 ├── buffer/
 │   ├── buffer_wbtest.mbt       # RingBuffer and Channel unit test suite
 │   ├── channel.mbt             # BoundedChannel with backpressure and saturation tracking
@@ -275,9 +275,10 @@ weir/
    ```
 
 5. **Run Microbenchmarks and Latency Profiler:**
+   The Python latency profiler times simulated stages, not the MoonBit runtime or network.
    ```bash
    make bench
-   # Measures RingBuffer, Bloom Filter, LSM MemTable, and pipeline latency percentiles
+   # Measures RingBuffer, Bloom Filter, LSM MemTable, and simulated Python stage latency percentiles
    ```
 
 6. **View the Terminal Dashboard Demo:**
