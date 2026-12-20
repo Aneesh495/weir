@@ -272,6 +272,7 @@ weir/
    ```bash
    make verify
    # Or: python3 tools/verifier.py --count 10000
+   # To replay its generated events, repeat the same count and skew with --seed PRINTED_SEED.
    ```
 
 5. **Run Microbenchmarks and Latency Profiler:**

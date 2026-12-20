@@ -48,3 +48,24 @@ class CompareWindowsTest(unittest.TestCase):
                 self.assertFalse(run_verification(num_events=20, max_delay_ms=0))
         self.assertIn("min mismatch", output.getvalue())
         self.assertIn("Unexpected window", output.getvalue())
+
+
+class ReproductionTest(unittest.TestCase):
+    def test_explicit_seed_reproduces_the_same_event_stream(self):
+        from tools.verifier import BatchGoldenReference
+
+        original_compute = BatchGoldenReference.compute
+        captures = []
+
+        def record(reference, events):
+            captures.append(events)
+            return original_compute(reference, events)
+
+        with patch.object(BatchGoldenReference, "compute", record):
+            with redirect_stdout(io.StringIO()) as output:
+                for seed in (0, 1234, 0):
+                    self.assertTrue(run_verification(num_events=30, max_delay_ms=20, seed=seed))
+
+        self.assertEqual(captures[0], captures[2])
+        self.assertNotEqual(captures[0], captures[1])
+        self.assertIn("seed=1234", output.getvalue())
