@@ -57,6 +57,15 @@ class DashboardTests(unittest.TestCase):
             self.assertIn("Uptime: 7.0s", snapshot)
             self.assertIn("Watermark = 7999.988s", snapshot)
 
+    def test_live_output_redirected_to_a_file_is_plain_and_keeps_requested_ticks(self):
+        result = run_dashboard("--ticks", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.count("DISTRIBUTED STATEFUL RUNTIME TELEMETRY MONITOR"), 2
+        )
+        self.assertNotIn("\x1b", result.stdout)
+        self.assertEqual(result.stderr, "")
+
     def test_live_mode_rejects_nonpositive_refresh_count(self):
         result = run_dashboard("--ticks", "0")
         self.assertEqual(result.returncode, 2)
