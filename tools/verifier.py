@@ -13,7 +13,7 @@ import argparse
 import math
 import random
 import sys
-from typing import Dict, List, Tuple, Any
+from typing import Dict, List, Tuple, Any, Optional
 
 
 class BatchGoldenReference:
@@ -134,9 +134,12 @@ def compare_windows(
     return discrepancies
 
 
-def run_verification(num_events: int = 10000, max_delay_ms: int = 500) -> bool:
+def run_verification(num_events: int = 10000, max_delay_ms: int = 500, seed: Optional[int] = None) -> bool:
     """Executes differential verification comparing stream vs batch output."""
-    print(f"[*] Initializing differential verification test suite ({num_events:,} events)...")
+    if seed is None:
+        seed = random.SystemRandom().getrandbits(64)
+    rng = random.Random(seed)
+    print(f"[*] Initializing differential verification test suite ({num_events:,} events; seed={seed})...")
     keys = ["symbol_AAPL", "symbol_GOOG", "symbol_MSFT", "symbol_NVDA", "symbol_AMZN"]
     window_size_ms = 1000
     base_time = 1700000000000
@@ -146,9 +149,9 @@ def run_verification(num_events: int = 10000, max_delay_ms: int = 500) -> bool:
     for i in range(num_events):
         k = keys[i % len(keys)]
         nominal_ts = base_time + (i * 10)
-        jitter = random.randint(-max_delay_ms, max_delay_ms)
+        jitter = rng.randint(-max_delay_ms, max_delay_ms)
         actual_ts = max(base_time, nominal_ts + jitter)
-        val = 100.0 + random.random() * 50.0
+        val = 100.0 + rng.random() * 50.0
         events.append({"key": k, "ts": actual_ts, "val": val})
 
     print(f"[*] Generated {len(events):,} events with max jitter +/-{max_delay_ms}ms.")
@@ -189,13 +192,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Weir Stream vs Batch Differential Verifier")
     parser.add_argument("--count", type=int, default=10000, help="Number of events to verify")
     parser.add_argument("--skew", type=int, default=200, help="Maximum out-of-order latency jitter in ms")
+    parser.add_argument("--seed", type=int, help="Replay a previous run using its printed seed")
     args = parser.parse_args()
     if args.count < 1:
         parser.error("--count must be at least 1")
     if args.skew < 0:
         parser.error("--skew must be nonnegative")
 
-    success = run_verification(num_events=args.count, max_delay_ms=args.skew)
+    success = run_verification(num_events=args.count, max_delay_ms=args.skew, seed=args.seed)
     if not success:
         sys.exit(1)
 
