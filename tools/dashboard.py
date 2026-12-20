@@ -116,16 +116,16 @@ class StreamingDashboard:
 
     def run_live(self, iterations: int = 5) -> None:
         """Executes terminal live loop refreshing metrics display."""
-        for _ in range(1 if self.mode == "static" else iterations):
+        ticks = 1 if self.mode == "static" else iterations
+        for tick in range(ticks):
             self.update_metrics()
             output = self.render()
             if self.mode == "interactive":
                 os.system("clear" if os.name == "posix" else "cls")
-                sys.stdout.write(output + "\n")
-                sys.stdout.flush()
+            sys.stdout.write(output + "\n")
+            sys.stdout.flush()
+            if tick + 1 < ticks:
                 time.sleep(1.0)
-            else:
-                sys.stdout.write(output + "\n")
 
 
 def main() -> None:
@@ -137,7 +137,7 @@ def main() -> None:
     if not args.static and args.ticks < 1:
         parser.error("--ticks must be at least 1 in live mode")
 
-    mode = "static" if args.static else "interactive"
+    mode = "static" if args.static else ("interactive" if sys.stdout.isatty() else "plain")
     dashboard = StreamingDashboard(mode=mode)
     dashboard.run_live(iterations=args.ticks)
 
