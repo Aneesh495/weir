@@ -56,8 +56,8 @@ class StreamRuntimeSimulator:
         self.max_lateness_ms = max_lateness_ms
         self.windows: Dict[Tuple[str, int, int], Dict[str, float]] = {}
         self.emitted: Dict[Tuple[str, int, int], Dict[str, float]] = {}
-        self.current_watermark = -1
-        self.max_event_time = -1
+        self.current_watermark: Optional[int] = None
+        self.max_event_time: Optional[int] = None
 
     def process_event(self, key: str, ts: int, val: float) -> None:
         """Processes event, accumulates into window, and periodically evaluates watermarks."""
@@ -66,7 +66,7 @@ class StreamRuntimeSimulator:
         w_key = (key, w_start, w_end)
 
         # Drop records if they arrive strictly behind the established watermark
-        if w_end <= self.current_watermark:
+        if self.current_watermark is not None and w_end <= self.current_watermark:
             return
 
         # Accumulate into state
@@ -80,25 +80,28 @@ class StreamRuntimeSimulator:
         acc["max"] = max(acc["max"], val)
 
         # Update observed high watermark
-        if ts > self.max_event_time:
+        if self.max_event_time is None or ts > self.max_event_time:
             self.max_event_time = ts
             new_wm = self.max_event_time - self.max_lateness_ms
-            if new_wm > self.current_watermark:
+            if self.current_watermark is None or new_wm > self.current_watermark:
                 self.current_watermark = new_wm
                 self._evaluate_triggers()
 
     def advance_watermark(self, ts: int) -> None:
         """Advances watermark and flushes eligible windows."""
-        if ts > self.current_watermark:
+        if self.current_watermark is None or ts > self.current_watermark:
             self.current_watermark = ts
             self._evaluate_triggers()
 
     def _evaluate_triggers(self) -> None:
         """Fires windows whose window_end <= current_watermark."""
+        watermark = self.current_watermark
+        if watermark is None:
+            return
         to_purge: List[Tuple[str, int, int]] = []
         for w_key, acc in self.windows.items():
             _, _, w_end = w_key
-            if self.current_watermark >= w_end:
+            if watermark >= w_end:
                 self.emitted[w_key] = dict(acc)
                 to_purge.append(w_key)
 

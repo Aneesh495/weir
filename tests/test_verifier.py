@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from tools.verifier import StreamRuntimeSimulator, compare_windows, run_verification
+from tools.verifier import BatchGoldenReference, StreamRuntimeSimulator, compare_windows, run_verification
 
 
 class CompareWindowsTest(unittest.TestCase):
@@ -69,3 +69,26 @@ class ReproductionTest(unittest.TestCase):
         self.assertEqual(captures[0], captures[2])
         self.assertNotEqual(captures[0], captures[1])
         self.assertIn("seed=1234", output.getvalue())
+
+
+class EventTimeOriginTest(unittest.TestCase):
+    def test_pre_epoch_events_obey_the_same_lateness_as_positive_events(self):
+        events = [
+            {"key": "fixture", "ts": -2_100, "val": 2.0},
+            {"key": "fixture", "ts": -900, "val": 3.0},
+            {"key": "fixture", "ts": -2_050, "val": 5.0},
+            {"key": "fixture", "ts": 20, "val": 4.0},
+        ]
+        runtime = StreamRuntimeSimulator(window_size_ms=1000, max_lateness_ms=1200)
+        for event in events:
+            runtime.process_event(event["key"], event["ts"], event["val"])
+        runtime.advance_watermark(2000)
+        self.assertEqual(compare_windows(BatchGoldenReference(1000).compute(events), runtime.emitted), [])
+
+    def test_explicit_negative_watermark_still_closes_windows(self):
+        runtime = StreamRuntimeSimulator(window_size_ms=1000, max_lateness_ms=100)
+        runtime.advance_watermark(-2000)
+        runtime.process_event("fixture", -2100, 5.0)
+        runtime.process_event("fixture", -1900, 3.0)
+        runtime.advance_watermark(-1000)
+        self.assertEqual(set(runtime.emitted), {("fixture", -2000, -1000)})
