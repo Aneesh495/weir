@@ -66,6 +66,20 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("\x1b", result.stdout)
         self.assertEqual(result.stderr, "")
 
+    def test_bloom_probe_share_reflects_current_counts(self):
+        dashboard = StreamingDashboard(mode="static")
+        for hits, misses, expected in ((3, 1, "75.0% hit share"),
+                                       (0, 5, "0.0% hit share"),
+                                       (5, 0, "100.0% hit share"),
+                                       (0, 0, "no probes")):
+            with self.subTest(hits=hits, misses=misses):
+                dashboard.bloom_filter_hits = hits
+                dashboard.bloom_filter_misses = misses
+                line = next(line for line in dashboard.render().splitlines()
+                            if "Bloom Filter Probes" in line)
+                self.assertIn(expected, line)
+                self.assertNotIn("prune rate", line)
+
     def test_live_mode_rejects_nonpositive_refresh_count(self):
         result = run_dashboard("--ticks", "0")
         self.assertEqual(result.returncode, 2)
