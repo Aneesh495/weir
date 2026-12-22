@@ -101,7 +101,10 @@ class StreamingDashboard:
         lines.append(f"{BOLD}[ LSM STORAGE ENGINE & DISTRIBUTED SNAPSHOTS ]{RESET}")
         lines.append(f"  LSM MemTable:            {self.lsm_memtable_entries} active key-value pairs (Red-Black / Sorted Array)")
         lines.append(f"  LSM SSTables:            L0: {self.lsm_sstables_l0} tables, L1: {self.lsm_sstables_l1} tables (Compaction idle)")
-        lines.append(f"  Bloom Filter Probes:     Hits: {self.bloom_filter_hits:,} | Filtered Misses: {self.bloom_filter_misses:,} (98.6% prune rate)")
+        probes = self.bloom_filter_hits + self.bloom_filter_misses
+        hit_share = (f"{100 * self.bloom_filter_hits / probes:.1f}% hit share"
+                     if probes else "no probes")
+        lines.append(f"  Bloom Filter Probes:     Hits: {self.bloom_filter_hits:,} | Filtered Misses: {self.bloom_filter_misses:,} ({hit_share})")
         lines.append(f"  Chandy-Lamport Snapshot: Checkpoint #{self.last_checkpoint_id} COMPLETED (aligned across 4 channels, latency: 6.8ms)")
         lines.append("----------------------------------------------------------------------------------------")
 
