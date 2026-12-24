@@ -7,10 +7,72 @@ measure the MoonBit runtime, network transport, or emitted window results.
 """
 
 import argparse
+import json
+from pathlib import Path
+import os
+import stat
 import math
 import random
 import time
 from typing import List, Dict, Tuple
+
+
+def observed_window(rows, cutoff):
+    """Describe a fixed cohort observed through cutoff; no extrapolation.
+
+    Each row is [admitted_tick, completed_tick|null]. A pending task contributes
+    its elapsed age, not zero and not a fictional completion at the cutoff.
+    The mean of observed durations is a lower bound on eventual mean latency,
+    not a confidence interval or an estimate of the unobserved tail.
+    """
+    if type(cutoff) is not int or cutoff < 0 or not isinstance(rows,list) or not 0 < len(rows) <= 100_000:
+        raise ValueError("invalid finite observation cohort")
+    completed,pending=[],[]
+    for row in rows:
+        if not isinstance(row,list) or len(row)!=2:
+            raise ValueError("expected admission/completion pairs")
+        start,end=row
+        if type(start) is not int or not 0 <= start <= cutoff or (
+                end is not None and (type(end) is not int or not start <= end <= cutoff)):
+            raise ValueError("invalid observation interval")
+        if end is None:
+            pending.append(cutoff-start)
+        else:
+            completed.append(end-start)
+    completed.sort()
+    total=sum(completed)+sum(pending)
+    return {"admitted":len(rows),"completed":len(completed),"pending":len(pending),
+            "completion_fraction":len(completed)/len(rows),
+            "completed_p95":completed[math.ceil(.95*len(completed))-1] if completed else None,
+            "completed_mean":sum(completed)/len(completed) if completed else None,
+            "pending_oldest_age":max(pending) if pending else None,
+            "observed_total_duration":total,"observed_mean_lower_bound":total/len(rows)}
+
+
+def read_window(path):
+    path=Path(path)
+    initial=path.lstat()
+    if not stat.S_ISREG(initial.st_mode):
+        raise ValueError("trace must be a regular file")
+    with os.fdopen(os.open(path,os.O_RDONLY|getattr(os,"O_NONBLOCK",0)|getattr(os,"O_NOFOLLOW",0)),"rb") as f:
+        current=os.fstat(f.fileno())
+        if not stat.S_ISREG(current.st_mode) or (current.st_dev,current.st_ino)!=(initial.st_dev,initial.st_ino):
+            raise ValueError("trace changed before read")
+        if current.st_size>4<<20:
+            raise ValueError("trace exceeds size bounds")
+        raw=f.read((4<<20)+1)
+    if len(raw)!=current.st_size:
+        raise ValueError("trace size changed")
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            if k in result:raise ValueError("duplicate trace field")
+            result[k]=v
+        return result
+    data=json.loads(raw.decode("utf-8"),object_pairs_hook=unique)
+    if type(data) is not dict or set(data)!={"cutoff","rows"}:
+        raise ValueError("expected cutoff and rows")
+    return observed_window(data["rows"],data["cutoff"])
 
 
 class LatencyProfiler:
@@ -129,7 +191,14 @@ class LatencyProfiler:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Profile simulated Weir stages in Python (no MoonBit runtime)")
     parser.add_argument("--samples", type=int, default=50_000, help="Number of records to profile")
+    parser.add_argument("--trace", type=Path, help="analyze saved admission/completion ticks including unfinished tasks")
     args = parser.parse_args()
+    if args.trace is not None:
+        try:
+            print(json.dumps(read_window(args.trace),sort_keys=True))
+        except (ValueError,OSError) as error:
+            parser.error(str(error))
+        return
     if args.samples < 1:
         parser.error("--samples must be positive")
 
