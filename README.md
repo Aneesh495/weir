@@ -282,7 +282,19 @@ weir/
    # Measures RingBuffer, Bloom Filter, LSM MemTable, and simulated Python stage latency percentiles
    ```
 
-6. **View the Terminal Dashboard Demo:**
+6. **Inspect key skew before choosing partition count:**
+   ```bash
+   python3 tools/generator.py --domain telemetry --count 1000 | python3 tools/partition_load.py --partitions 8
+   ```
+   The offline diagnostic compares deterministic SHA-256 hash placement with
+   a largest-byte-first greedy plan. It separately reports key cardinality,
+   record count, and exact input JSONL bytes for every partition, plus the
+   maximum/mean ratio and the indivisible hot-key lower bound. This models
+   saved input load, not the native runtime's actual hash function, network
+   throughput or an automatic reassignment. A key cannot be split by the
+   hypothetical greedy plan. Empty workloads have undefined ratios.
+
+7. **View the Terminal Dashboard Demo:**
    The displayed metrics are simulated; this command does not connect to a Weir runtime.
    ```bash
    make dashboard

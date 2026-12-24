@@ -51,6 +51,9 @@ jobs:
       - name: Test the synthetic generator CLI
         run: python3 -m unittest discover -s tests -p test_generator.py
 
+      - name: Test offline partition load diagnostics
+        run: python3 -m unittest discover -s tests -p test_partition_load.py
+
       - name: Test dashboard CLI output
         run: python3 -m unittest discover -s tests -p test_dashboard.py
 
