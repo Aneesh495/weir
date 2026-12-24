@@ -42,3 +42,25 @@ class LatencyProfileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Sample Events:     1", result.stdout)
         self.assertIn("p99.9", result.stdout)
+
+    def test_completed_only_latency_can_hide_slow_tail(self):
+        fast = [[0,5]] * 80
+        baseline = MODULE.observed_window(fast + [[0,70]]*20,100)
+        delayed = MODULE.observed_window(fast + [[0,None]]*20,100)
+        self.assertEqual(baseline["completed_p95"],70)
+        self.assertEqual(delayed["completed_p95"],5)
+        self.assertEqual(delayed["completion_fraction"],.8)
+        self.assertEqual(delayed["observed_mean_lower_bound"],24.)
+        self.assertEqual(delayed["pending_oldest_age"],100)
+        self.assertEqual(MODULE.observed_window([[100,None]],100)["observed_mean_lower_bound"],0)
+        self.assertIsNone(MODULE.observed_window([[100,None]],100)["completed_p95"])
+
+    def test_window_rejects_invalid_time_and_reports_area(self):
+        # independent integer occupancy sum over time
+        rows=[[0,3],[1,None],[2,5],[5,5]]
+        out=MODULE.observed_window(rows,5)
+        expected=sum(sum(a <= t < (5 if b is None else b) for a,b in rows) for t in range(5))
+        self.assertEqual(out["observed_total_duration"],expected)
+        for rows in ([[0,-1]],[[3,2]],[[0,6]],[[6,None]],[[True,1]],[]):
+            with self.assertRaises(ValueError):
+                MODULE.observed_window(rows,5)
