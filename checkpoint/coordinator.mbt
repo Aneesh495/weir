@@ -189,27 +189,13 @@ pub fn CheckpointCoordinator::get_snapshot_manifest(
   self : CheckpointCoordinator,
   checkpoint_id : Int64,
 ) -> Array[(String, Array[@state.MemTableEntry])]? {
-  for i = 0; i < self.checkpoints.length(); i = i + 1 {
-    let meta = self.checkpoints[i]
-    if meta.checkpoint_id == checkpoint_id {
-      if meta.status != Completed {
-        return None
-      }
-      // A completed manifest is a state view, not acknowledgement history.
-      // Keep the declared operator order regardless of arrival order.
-      let (_, snaps) = self.snapshots[i]
-      let ordered : Array[(String, Array[@state.MemTableEntry])] = []
-      for j = 0; j < meta.required_operators.length(); j = j + 1 {
-        for k = 0; k < snaps.length(); k = k + 1 {
-          let (operator_id, _) = snaps[k]
-          if operator_id == meta.required_operators[j] {
-            ordered.push(snaps[k])
-            break
-          }
-        }
-      }
-      return Some(ordered)
+  let mut result : Array[(String, Array[@state.MemTableEntry])]? = None
+  for i = 0; i < self.snapshots.length(); i = i + 1 {
+    let (id, snaps) = self.snapshots[i]
+    if id == checkpoint_id {
+      result = Some(snaps)
+      break
     }
   }
-  None
+  result
 }
