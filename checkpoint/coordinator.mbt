@@ -135,6 +135,23 @@ pub fn CheckpointCoordinator::acknowledge(
         return false
       }
 
+      // Only the first acknowledgement from each required operator counts.
+      let mut required = false
+      for i = 0; i < meta.required_operators.length(); i = i + 1 {
+        if meta.required_operators[i] == operator_id {
+          required = true
+          break
+        }
+      }
+      if !required {
+        return false
+      }
+      for i = 0; i < meta.acknowledged_operators.length(); i = i + 1 {
+        if meta.acknowledged_operators[i] == operator_id {
+          return false
+        }
+      }
+
       meta.acknowledged_operators.push(operator_id)
       let (_, op_snaps) = self.snapshots[snap_idx]
       op_snaps.push((operator_id, snapshot))
