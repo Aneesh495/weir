@@ -108,3 +108,42 @@ test "recovery plan restores state backend accurately" {
   assert_true(backend.get("acc:102") == Some(@types.EventPayload::double(750.0)))
   assert_true(backend.get("acc:999") is None)
 }
+
+///|
+test "duplicate acknowledgement cannot complete a checkpoint or replace snapshot" {
+  let coordinator = CheckpointCoordinator::new()
+  let ts = @types.Timestamp::from_seconds(1000L)
+  let first = @state.MemTableEntry::new("original", None, 1L)
+  let replacement = @state.MemTableEntry::new("replacement", None, 2L)
+  let id = coordinator.trigger_checkpoint(["A", "B"], ts)
+  assert_false(coordinator.acknowledge(id, "A", [first], ts))
+  assert_false(coordinator.acknowledge(id, "A", [replacement], ts))
+  assert_eq(coordinator.get_latest_completed_id(), None)
+  assert_eq(coordinator.checkpoints[0].acknowledged_operators.length(), 1)
+  assert_true(coordinator.acknowledge(id, "B", [], ts))
+  assert_false(coordinator.acknowledge(id, "B", [replacement], ts))
+  let manifest = match coordinator.get_snapshot_manifest(id) {
+    Some(s) => s
+    None => []
+  }
+  assert_eq(manifest.length(), 2)
+  let (first_id, first_snapshot) = manifest[0]
+  let (second_id, _) = manifest[1]
+  assert_eq(first_id, "A")
+  assert_eq(first_snapshot.length(), 1)
+  assert_true(first_snapshot[0] == first)
+  assert_eq(second_id, "B")
+}
+
+///|
+test "unknown operator does not count toward checkpoint completion" {
+  let coordinator = CheckpointCoordinator::new()
+  let ts = @types.Timestamp::from_seconds(1000L)
+  let id = coordinator.trigger_checkpoint(["A", "B"], ts)
+  assert_false(coordinator.acknowledge(id, "X", [], ts))
+  assert_false(coordinator.acknowledge(id, "A", [], ts))
+  assert_eq(coordinator.checkpoints[0].acknowledged_operators.length(), 1)
+  assert_eq(coordinator.get_latest_completed_id(), None)
+  assert_true(coordinator.acknowledge(id, "B", [], ts))
+  assert_eq(coordinator.get_latest_completed_id(), Some(id))
+}
