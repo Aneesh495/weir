@@ -147,3 +147,39 @@ test "unknown operator does not count toward checkpoint completion" {
   assert_true(coordinator.acknowledge(id, "B", [], ts))
   assert_eq(coordinator.get_latest_completed_id(), Some(id))
 }
+
+///|
+test "completed checkpoint manifests commute across acknowledgement permutations" {
+  let ts = @types.Timestamp::from_seconds(1000L)
+  let permutations = [
+    ["A", "B", "C"], ["A", "C", "B"], ["B", "A", "C"],
+    ["B", "C", "A"], ["C", "A", "B"], ["C", "B", "A"],
+  ]
+  for i = 0; i < permutations.length(); i = i + 1 {
+    let coordinator = CheckpointCoordinator::new()
+    let id = coordinator.trigger_checkpoint(["A", "B", "C"], ts)
+    let order = permutations[i]
+    assert_true(coordinator.get_snapshot_manifest(id) is None)
+    for j = 0; j < order.length(); j = j + 1 {
+      let entry = @state.MemTableEntry::new(order[j], None, 1L)
+      let completed = coordinator.acknowledge(id, order[j], [entry], ts)
+      assert_eq(completed, j == 2)
+      if j < 2 {
+        assert_true(coordinator.get_snapshot_manifest(id) is None)
+      }
+    }
+    let manifest = match coordinator.get_snapshot_manifest(id) {
+      Some(s) => s
+      None => []
+    }
+    assert_eq(manifest.length(), 3)
+    let expected = ["A", "B", "C"]
+    for j = 0; j < manifest.length(); j = j + 1 {
+      let (operator_id, values) = manifest[j]
+      assert_eq(operator_id, expected[j])
+      assert_eq(values.length(), 1)
+      assert_true(values[0] == @state.MemTableEntry::new(expected[j], None, 1L))
+      assert_eq(coordinator.checkpoints[0].acknowledged_operators[j], order[j])
+    }
+  }
+}
