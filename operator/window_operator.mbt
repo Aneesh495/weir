@@ -18,6 +18,7 @@ pub struct ActiveWindowState {
 pub struct WindowOperator {
   name : String
   assigner : (@types.Timestamp) -> Array[@window.TimeWindow]
+  session_mode : Bool
   active_windows : Array[ActiveWindowState]
   metrics : OperatorMetrics
 }
@@ -31,9 +32,74 @@ pub fn WindowOperator::new(
   {
     name,
     assigner,
+    session_mode: false,
     active_windows: [],
     metrics: OperatorMetrics::new(),
   }
+}
+
+///|
+/// Creates a keyed session aggregation operator for offline event-time records.
+pub fn WindowOperator::new_session(
+  name : String,
+  gap : @types.Duration,
+) -> WindowOperator {
+  let assigner = @window.SessionEventTimeWindows::with_gap(gap)
+  {
+    name,
+    assigner: fn(ts) { assigner.assign_windows(ts) },
+    session_mode: true,
+    active_windows: [],
+    metrics: OperatorMetrics::new(),
+  }
+}
+
+///|
+/// Merges active session aggregates for the same key into one state.
+fn WindowOperator::merge_session_state(
+  self : WindowOperator,
+  key : String,
+  candidate : @window.TimeWindow,
+) -> ActiveWindowState {
+  let intervals : Array[@window.TimeWindow] = []
+  for i = 0; i < self.active_windows.length(); i = i + 1 {
+    let state = self.active_windows[i]
+    if state.key == key {
+      intervals.push(state.window)
+    }
+  }
+  let merge = @window.SessionWindowMerger::merge(intervals, candidate)
+  let combined : ActiveWindowState = {
+    key,
+    window: merge.merged_window,
+    count: 0L,
+    sum: 0.0,
+  }
+  let kept : Array[ActiveWindowState] = []
+  for i = 0; i < self.active_windows.length(); i = i + 1 {
+    let state = self.active_windows[i]
+    let mut retired = false
+    if state.key == key {
+      for j = 0; j < merge.retired_windows.length(); j = j + 1 {
+        if state.window == merge.retired_windows[j] {
+          retired = true
+          break
+        }
+      }
+    }
+    if retired {
+      combined.count = combined.count + state.count
+      combined.sum = combined.sum + state.sum
+    } else {
+      kept.push(state)
+    }
+  }
+  self.active_windows.clear()
+  for i = 0; i < kept.length(); i = i + 1 {
+    self.active_windows.push(kept[i])
+  }
+  self.active_windows.push(combined)
+  combined
 }
 
 ///|
@@ -74,7 +140,11 @@ pub fn WindowOperator::process_element(
 
     for i = 0; i < windows.length(); i = i + 1 {
       let win = windows[i]
-      let state = self.get_or_create_window(record.get_key(), win)
+      let state = if self.session_mode {
+        self.merge_session_state(record.get_key(), win)
+      } else {
+        self.get_or_create_window(record.get_key(), win)
+      }
       state.count = state.count + 1L
       state.sum = state.sum + val_dbl
     }

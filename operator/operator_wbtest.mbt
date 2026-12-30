@@ -154,3 +154,92 @@ test "temporal join operator matches left and right stream events within window"
   assert_true(joined.get_payload().get_field("left") == Some(@types.EventPayload::string("order_created")))
   assert_true(joined.get_payload().get_field("right") == Some(@types.EventPayload::string("payment_cleared")))
 }
+
+
+///|
+test "session operator bridges disjoint keyed aggregates and emits once" {
+  let op = WindowOperator::new_session("sessions", @types.Duration::from_seconds(5L))
+  let col = Collector::new()
+  let times = [0L, 9L, 5L]
+  let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+  for i = 0; i < orders.length(); i = i + 1 {
+    let session = WindowOperator::new_session("ordered_sessions", @types.Duration::from_seconds(5L))
+    for j = 0; j < 3; j = j + 1 {
+      let index = orders[i][j]
+      session.process_element(@types.StreamRecord::data("alpha", @types.Timestamp::from_seconds(times[index]), @types.EventPayload::int(2L)), col)
+    }
+    session.process_element(@types.StreamRecord::data("beta", @types.Timestamp::from_seconds(5L), @types.EventPayload::int(7L)), col)
+    assert_eq(session.active_window_count(), 2)
+    session.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(10L)), col)
+    let first = col.drain()
+    assert_eq(first.length(), 2)
+    assert_eq(first[0].get_key(), "beta")
+    assert_true(first[0].get_payload().get_field("sum") == Some(@types.EventPayload::double(7.0)))
+    session.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(14L)), col)
+    let second = col.drain()
+    assert_eq(second.length(), 2)
+    assert_eq(second[0].get_key(), "alpha")
+    assert_true(second[0].get_payload().get_field("count") == Some(@types.EventPayload::int(3L)))
+    assert_true(second[0].get_payload().get_field("sum") == Some(@types.EventPayload::double(6.0)))
+    assert_true(second[0].get_payload().get_field("window_start") == Some(@types.EventPayload::int(0L)))
+    assert_true(second[0].get_payload().get_field("window_end") == Some(@types.EventPayload::int(14000L)))
+    assert_eq(session.active_window_count(), 0)
+  }
+  assert_eq(op.active_window_count(), 0)
+}
+
+///|
+// Independent count-by-tick sweep, not an interval-merger implementation.
+test "session summaries equal a literal tick histogram on every three-event sequence" {
+  for a = 0L; a < 6L; a = a + 1L {
+    for b = 0L; b < 6L; b = b + 1L {
+      for c = 0L; c < 6L; c = c + 1L {
+        let op = WindowOperator::new_session("histogram", @types.Duration::from_seconds(2L))
+        let col = Collector::new()
+        let times = [a, b, c]
+        for i = 0; i < times.length(); i = i + 1 {
+          op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(times[i]), @types.EventPayload::int(1L)), col)
+        }
+        let starts : Array[Int64] = []
+        let ends : Array[Int64] = []
+        let counts : Array[Int64] = []
+        for tick = 0L; tick < 6L; tick = tick + 1L {
+          let mut multiplicity = 0L
+          for i = 0; i < times.length(); i = i + 1 {
+            if times[i] == tick {
+              multiplicity = multiplicity + 1L
+            }
+          }
+          if multiplicity > 0L {
+            let last = starts.length() - 1
+            if last >= 0 && tick <= ends[last] {
+              ends[last] = tick + 2L
+              counts[last] = counts[last] + multiplicity
+            } else {
+              starts.push(tick)
+              ends.push(tick + 2L)
+              counts.push(multiplicity)
+            }
+          }
+        }
+        op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(10L)), col)
+        let actual = col.drain()
+        assert_eq(actual.length(), starts.length() + 1)
+        assert_eq(op.active_window_count(), 0)
+        for i = 0; i < starts.length(); i = i + 1 {
+          let mut matches = 0
+          for j = 0; j < actual.length() - 1; j = j + 1 {
+            let payload = actual[j].get_payload()
+            if payload.get_field("window_start") == Some(@types.EventPayload::int(starts[i] * 1000L)) {
+              assert_true(payload.get_field("window_end") == Some(@types.EventPayload::int(ends[i] * 1000L)))
+              assert_true(payload.get_field("count") == Some(@types.EventPayload::int(counts[i])))
+              assert_true(payload.get_field("sum") == Some(@types.EventPayload::double(counts[i].to_double())))
+              matches = matches + 1
+            }
+          }
+          assert_eq(matches, 1)
+        }
+      }
+    }
+  }
+}
