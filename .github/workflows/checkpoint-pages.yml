@@ -1,0 +1,81 @@
+name: Weir native checkpoint Pages
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  native-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install original project MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Verify native capture
+        run: |
+          moon version
+          moon check
+          mkdir build-demo
+          cp pages-checkpoint/index.html pages-checkpoint/style.css pages-checkpoint/app.mjs build-demo/
+          python3 pages-checkpoint/capture.py build-demo/capture.json
+      - name: Verify interactive browser replay
+        run: |
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8888 --bind 127.0.0.1 --directory build-demo &
+          node pages-checkpoint/check.mjs http://127.0.0.1:8888/ build-demo/capture.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build-demo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-checkpoint-capture
+          path: build-demo/capture.json
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: native-browser
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Deploy verified native checkpoint replay
+        id: deployment
+        uses: actions/deploy-pages@v4
+  production-browser:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: deploy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-checkpoint-capture
+          path: build-demo
+      - name: Test verified deployed data and replay
+        run: |
+          for n in $(seq 1 25); do
+            curl -fsS https://aneesh495.github.io/weir/capture.json -o /tmp/live.json && cmp -s build-demo/capture.json /tmp/live.json && break
+            sleep 5
+          done
+          cmp build-demo/capture.json /tmp/live.json
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node pages-checkpoint/check.mjs https://aneesh495.github.io/weir/ build-demo/capture.json

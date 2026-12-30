@@ -1,0 +1,7 @@
+import {
+  "aneesh495/weir/checkpoint" @checkpoint,
+  "aneesh495/weir/state" @state,
+  "aneesh495/weir/types" @types
+}
+
+pkgtype(kind: "executable")
