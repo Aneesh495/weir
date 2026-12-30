@@ -3,7 +3,7 @@
 [![CI](https://github.com/Aneesh495/weir/actions/workflows/ci.yml/badge.svg)](https://github.com/Aneesh495/weir/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Language: MoonBit](https://img.shields.io/badge/Language-MoonBit-purple.svg)](https://www.moonbitlang.com/)
-[![Tests](https://img.shields.io/badge/Tests-61%20passing-brightgreen.svg)](tests/)
+[![Test suite](https://img.shields.io/badge/Tests-native%20%2B%20integration-brightgreen.svg)](tests/)
 
 A high-throughput, low-latency distributed stateful stream processing and complex event runtime written in MoonBit. Weir combines out-of-order event-time watermarking, an embedded Log-Structured Merge (LSM) state backend, asynchronous Chandy-Lamport distributed snapshotting, and a continuous streaming SQL engine into a unified single-binary runtime.
 
@@ -235,7 +235,7 @@ weir/
 │   └── window_wbtest.mbt       # Window assigner and accumulator test suite
 ├── LICENSE                     # Apache 2.0 License
 ├── Makefile                    # Build, test, bench, verify, and dashboard targets
-├── moon.mod.json               # MoonBit root module specification
+├── moon.mod                    # MoonBit root module specification
 └── README.md                   # Top-level project documentation
 ```
 
@@ -259,7 +259,7 @@ weir/
    ```bash
    make test
    # Or: moon test
-   # Passes 61 unit tests across all 11 packages with 0 warnings and 0 errors
+   # Runs the current native unit-test suite
    ```
 
 3. **Run Streaming Scenarios and Continuous SQL:**
@@ -294,7 +294,17 @@ weir/
    throughput or an automatic reassignment. A key cannot be split by the
    hypothetical greedy plan. Empty workloads have undefined ratios.
 
-7. **View the Terminal Dashboard Demo:**
+7. **Verify local event-time session replay:**
+   ```bash
+   moon run cmd/session-replay
+   python3 tools/session_replay_verify.py --archive session-source.zip
+   ```
+   Replays 2,801 fixed synthetic histories and checks results against an independent
+   tick oracle. The source ZIP is a standalone subset for the session operator, not
+   the whole distributed runtime; it runs its own native tests and replay without
+   external inputs. See [session semantics and receipt format](docs/watermarking.md#local-session-window-replay).
+
+8. **View the Terminal Dashboard Demo:**
    The displayed metrics are simulated; this command does not connect to a Weir runtime.
    ```bash
    make dashboard

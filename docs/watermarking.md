@@ -75,3 +75,9 @@ Weir provides three configurable strategies via `LateDataHandler`:
 1. **Drop**: The record is silently discarded to protect state integrity, updating the `dropped_late_records` telemetry counter.
 2. **Dead-Letter Side Output**: The late record is tagged and forwarded to an auxiliary `side_output` sink for post-hoc correction or audit logging.
 3. **Allowed Lateness Accumulation**: Window state is retained for an additional duration $\Delta_{\text{allowed}}$. Late events trigger secondary incremental updates.
+
+## Local session-window replay
+
+The keyed session operator merges intervals that touch, using one fixed positive gap. It emits and removes complete intervals on an inclusive watermark, rejects later-arriving data at or before that watermark, and suppresses duplicate or regressing session watermarks. This stricter contract is scoped to session mode; fixed-window operators retain their existing behavior.
+
+Run `moon run cmd/session-replay` to inspect the actual native summaries, forwarded watermarks and active-window counts for every history of length zero through four over four synthetic records and three control markers. Every history ends with a final watermark. The records use two keys, integer values and timestamps in seconds; receipt timestamps are milliseconds. `python3 tools/session_replay_verify.py` creates a deterministic source-only archive, executes the native tests and replay in an isolated extracted directory, and checks every output against an independent literal tick oracle. Use `--archive session-source.zip` to save the verified, independently runnable source subset without overwriting any existing file. These are bounded offline controls, not production stream ingestion or a distributed throughput benchmark.
