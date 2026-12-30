@@ -41,6 +41,9 @@ jobs:
         run: |
           moon test
 
+      - name: Independent fixed-window replay oracle
+        run: python3 tools/fixed_replay_verify.py
+
       - name: Execute Streaming Scenarios and Benchmarks
         run: |
           moon run cmd/main
