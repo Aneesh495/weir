@@ -243,3 +243,30 @@ test "session summaries equal a literal tick histogram on every three-event sequ
     }
   }
 }
+
+
+///|
+test "inclusive session watermarks prevent re-opening emitted touching windows" {
+  let col = Collector::new()
+  let op = WindowOperator::new_session("session_watermark", @types.Duration::from_seconds(5L))
+  op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(0L), @types.EventPayload::int(2L)), col)
+  op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(5L)), col)
+  let first = col.drain()
+  assert_eq(first.length(), 2)
+  assert_eq(op.active_window_count(), 0)
+  for t = 4L; t <= 5L; t = t + 1L {
+    op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(t), @types.EventPayload::int(90L)), col)
+  }
+  op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(4L)), col)
+  op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(5L)), col)
+  assert_eq(op.metrics.dropped_records, 4L)
+  assert_eq(op.active_window_count(), 0)
+  assert_eq(col.length(), 0)
+  op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(6L), @types.EventPayload::int(3L)), col)
+  op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(11L)), col)
+  let second = col.drain()
+  assert_eq(second.length(), 2)
+  assert_true(second[0].get_payload().get_field("count") == Some(@types.EventPayload::int(1L)))
+  assert_true(second[0].get_payload().get_field("sum") == Some(@types.EventPayload::double(3.0)))
+  assert_eq(op.active_window_count(), 0)
+}
