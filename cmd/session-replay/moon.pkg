@@ -1,0 +1,6 @@
+import {
+  "aneesh495/weir/operator" @operator,
+  "aneesh495/weir/types" @types
+}
+
+pkgtype(kind: "executable")

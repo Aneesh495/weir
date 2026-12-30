@@ -67,8 +67,9 @@ def main() -> None:
     print("================================================================================")
 
     steps = [
-        ("MoonBit Unit Test Suite (61 tests)", [moon_bin, "test"]),
+        ("MoonBit Unit Test Suite", [moon_bin, "test"]),
         ("Streaming Scenarios & CLI Executable", [moon_bin, "run", "cmd/main"]),
+        ("Detached native synthetic session replay", [sys.executable, "tools/session_replay_verify.py"]),
         ("Fleet IoT Stream Generator Check", [sys.executable, "tools/generator.py", "--domain", "fleet", "--count", "50"]),
         ("Market Microstructure Stream Generator Check", [sys.executable, "tools/generator.py", "--domain", "market", "--count", "50"]),
         ("RPC Tracing Stream Generator Check", [sys.executable, "tools/generator.py", "--domain", "telemetry", "--count", "50"]),
@@ -88,6 +89,8 @@ def main() -> None:
             passed = has_exact_event_count(output, expected)
             if not passed:
                 print(f"    [FAILED] Expected {expected} valid DataEvent records from the generator")
+        if passed and cmd[1] == "tools/session_replay_verify.py":
+            print(output.strip())
         results.append((name, passed, elapsed))
         if not passed:
             all_passed = False
