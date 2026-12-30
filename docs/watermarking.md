@@ -16,7 +16,7 @@ Because of network latency jitter $\delta_i$, it is common for $t_i > t_j$ when 
 A watermark $W(t)$ is a monotonic control signal embedded into the stream asserting that no subsequent records with event timestamp $t' \le t$ will arrive:
 $$\forall (e', t') \text{ arriving at } \tau' > \tau_{W(t)}, \quad t' > t$$
 
-When an operator observes watermark $W(t)$, it concludes that all events belonging to windows with upper bound $w_{\text{end}} \le t$ have arrived. The operator can safely materialize the window computation and reclaim its memory state.
+When an operator observes watermark $W(t)$, it concludes that all events belonging to windows with upper bound $w_{\text{end}} \le t$ have arrived. The operator can safely materialize the window computation and reclaim its memory state. The native window operator enforces this inclusive completeness contract for tumbling, sliding and session modes: events at or below a seen watermark are dropped (including events that could also belong to a still-open sliding interval), and duplicate or regressive marks are not forwarded. The first watermark is tracked separately from the initial sentinel. No allowed-lateness or retrospective correction policy is implied.
 
 ```mermaid
 sequenceDiagram
