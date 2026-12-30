@@ -270,3 +270,42 @@ test "inclusive session watermarks prevent re-opening emitted touching windows" 
   assert_true(second[0].get_payload().get_field("sum") == Some(@types.EventPayload::double(3.0)))
   assert_eq(op.active_window_count(), 0)
 }
+
+
+///|
+test "fixed window watermarks reject late records and never emit a duplicate interval" {
+  let size = @types.Duration::from_seconds(4L)
+  let slide = @types.Duration::from_seconds(2L)
+  let tumbling = @window.TumblingEventTimeWindows::of(size)
+  let sliding = @window.SlidingEventTimeWindows::of(size, slide)
+  for mode = 0; mode < 2; mode = mode + 1 {
+    let op = if mode == 0 {
+      WindowOperator::new("tumbling", fn(ts) { tumbling.assign_windows(ts) })
+    } else {
+      WindowOperator::new("sliding", fn(ts) { sliding.assign_windows(ts) })
+    }
+    let col = Collector::new()
+    op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(1L), @types.EventPayload::int(2L)), col)
+    op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(4L)), col)
+    let emitted = col.drain()
+    assert_eq(emitted.length(), if mode == 0 { 2 } else { 3 })
+    assert_eq(op.active_window_count(), 0)
+    for ts = 1L; ts <= 4L; ts = ts + 1L {
+      op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(ts), @types.EventPayload::int(99L)), col)
+    }
+    op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(2L)), col)
+    op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(4L)), col)
+    assert_eq(op.metrics.dropped_records, 6L)
+    assert_eq(op.active_window_count(), 0)
+    assert_eq(col.length(), 0)
+    op.process_element(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(5L), @types.EventPayload::int(3L)), col)
+    op.process_element(@types.StreamRecord::watermark(@types.Timestamp::from_seconds(8L)), col)
+    let second = col.drain()
+    assert_eq(second.length(), if mode == 0 { 2 } else { 3 })
+    for i = 0; i < second.length() - 1; i = i + 1 {
+      assert_true(second[i].get_payload().get_field("count") == Some(@types.EventPayload::int(1L)))
+      assert_true(second[i].get_payload().get_field("sum") == Some(@types.EventPayload::double(3.0)))
+    }
+    assert_eq(op.active_window_count(), 0)
+  }
+}

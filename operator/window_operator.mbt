@@ -19,7 +19,7 @@ pub struct WindowOperator {
   name : String
   assigner : (@types.Timestamp) -> Array[@window.TimeWindow]
   session_mode : Bool
-  mut session_watermark_seen : Bool
+  mut watermark_seen : Bool
   active_windows : Array[ActiveWindowState]
   metrics : OperatorMetrics
 }
@@ -34,7 +34,7 @@ pub fn WindowOperator::new(
     name,
     assigner,
     session_mode: false,
-    session_watermark_seen: false,
+    watermark_seen: false,
     active_windows: [],
     metrics: OperatorMetrics::new(),
   }
@@ -51,7 +51,7 @@ pub fn WindowOperator::new_session(
     name,
     assigner: fn(ts) { assigner.assign_windows(ts) },
     session_mode: true,
-    session_watermark_seen: false,
+    watermark_seen: false,
     active_windows: [],
     metrics: OperatorMetrics::new(),
   }
@@ -134,9 +134,9 @@ pub fn WindowOperator::process_element(
   self.metrics.record_in()
 
   if record.is_data() {
-    // Session intervals merge even when touching. Once a watermark has
-    // finalized an endpoint, an equal or earlier event cannot reopen it.
-    if self.session_mode && self.session_watermark_seen &&
+    // Every watermark is inclusive: an equal or earlier event violates
+    // the completeness frontier, and cannot reopen a finalized interval.
+    if self.watermark_seen &&
       record.get_timestamp() <= self.metrics.current_watermark.get_timestamp() {
       self.metrics.record_drop()
       return
@@ -160,14 +160,12 @@ pub fn WindowOperator::process_element(
     }
   } else if record.is_watermark() {
     let wm = @types.Watermark::from_timestamp(record.get_timestamp())
-    // Session mode publishes a strictly advancing inclusive watermark.
-    if self.session_mode {
-      if self.session_watermark_seen && wm <= self.metrics.current_watermark {
-        self.metrics.record_drop()
-        return
-      }
-      self.session_watermark_seen = true
+    // All window modes publish only strictly advancing inclusive watermarks.
+    if self.watermark_seen && wm <= self.metrics.current_watermark {
+      self.metrics.record_drop()
+      return
     }
+    self.watermark_seen = true
     self.metrics.update_watermark(wm)
 
     // Evaluate triggers for completed windows
