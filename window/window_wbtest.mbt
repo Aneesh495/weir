@@ -144,3 +144,29 @@ test "window accumulators: count, sum, stats" {
   assert_eq(stats.get_min(), 5.0)
   assert_eq(stats.get_max(), 35.0)
 }
+
+
+///|
+// Reverse-ordered neighbours must be reconsidered after the interval grows.
+test "session closure absorbs transitive neighbours independent of input order" {
+  let a = TimeWindow::new(@types.Timestamp::from_seconds(0L), @types.Timestamp::from_seconds(3L))
+  let b = TimeWindow::new(@types.Timestamp::from_seconds(3L), @types.Timestamp::from_seconds(6L))
+  let c = TimeWindow::new(@types.Timestamp::from_seconds(6L), @types.Timestamp::from_seconds(9L))
+  let d = TimeWindow::new(@types.Timestamp::from_seconds(20L), @types.Timestamp::from_seconds(23L))
+  let candidate = TimeWindow::new(@types.Timestamp::from_seconds(9L), @types.Timestamp::from_seconds(12L))
+  let orders = [[a, b, c, d], [a, c, b, d], [b, a, c, d], [b, c, a, d], [c, a, b, d], [c, b, a, d]]
+  let expected = TimeWindow::new(@types.Timestamp::from_seconds(0L), @types.Timestamp::from_seconds(12L))
+  for i = 0; i < orders.length(); i = i + 1 {
+    let original = orders[i]
+    let res = SessionWindowMerger::merge(original, candidate)
+    assert_true(res.merged_window == expected)
+    assert_eq(res.retired_windows.length(), 3)
+    for j = 0; j < 3; j = j + 1 {
+      assert_true(res.retired_windows[j] == original[j])
+    }
+    let kept = SessionWindowMerger::update_window_list(original, res)
+    assert_eq(kept.length(), 2)
+    assert_true(kept[0] == d)
+    assert_true(kept[1] == expected)
+  }
+}
