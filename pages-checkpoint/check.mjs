@@ -21,7 +21,7 @@ const browser=await chromium.launch({headless:true});try{for(const viewport of [
  };
  for(const mode of ["t","s"]){await page.locator("#mode-"+mode).click();for(const sequence of ["","0563","6502","4117","7750","1342","3215"]){
   let prefix="";await compareFixed(mode,prefix);for(const code of sequence){await page.locator('[data-fixed="'+code+'"]').click();prefix+=code;await compareFixed(mode,prefix)}
-  if(prefix.length===4)assert.equal(await page.locator("[data-fixed=0]").isEnabled(),false);
+  if(prefix.length===4)assert.equal(await page.locator('[data-fixed="0"]').isEnabled(),false);
   await page.locator("#fixed-flush").click();await compareFixed(mode,prefix,true);await page.locator("#fixed-flush").click();await compareFixed(mode,prefix);
   if(prefix.length){await page.locator("#fixed-undo").click();prefix=prefix.slice(0,-1);await compareFixed(mode,prefix);await page.locator("#fixed-reset").click();await compareFixed(mode,"")}
  }}
