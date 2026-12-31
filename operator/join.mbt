@@ -14,6 +14,7 @@ pub struct TemporalJoinOperator {
   right_buffer : Array[@types.StreamRecord]
   metrics : OperatorMetrics
   mut watermark_seen : Bool
+  mut candidate_probes : Int64
 }
 
 ///|
@@ -31,6 +32,7 @@ pub fn TemporalJoinOperator::new(
     right_buffer: [],
     metrics: OperatorMetrics::new(),
     watermark_seen: false,
+    candidate_probes: 0L,
   }
 }
 
@@ -54,6 +56,7 @@ pub fn TemporalJoinOperator::process_left(
 
     // Probe right buffer for matching keys within [min_ts, max_ts]
     for i = 0; i < self.right_buffer.length(); i = i + 1 {
+      self.candidate_probes = self.candidate_probes + 1L
       let r_entry = self.right_buffer[i]
       if r_entry.get_key() == key {
         let r_ts = r_entry.get_timestamp()
@@ -93,6 +96,7 @@ pub fn TemporalJoinOperator::process_right(
 
     // Probe left buffer for matching keys within [min_ts, max_ts]
     for i = 0; i < self.left_buffer.length(); i = i + 1 {
+      self.candidate_probes = self.candidate_probes + 1L
       let l_entry = self.left_buffer[i]
       if l_entry.get_key() == key {
         let l_ts = l_entry.get_timestamp()
@@ -152,4 +156,10 @@ pub fn TemporalJoinOperator::on_watermark(
   for i = 0; i < new_right.length(); i = i + 1 {
     self.right_buffer.push(new_right[i])
   }
+}
+
+///|
+/// Count of opposite-buffer records visited during data arrival.
+pub fn TemporalJoinOperator::probe_count(self : TemporalJoinOperator) -> Int64 {
+  self.candidate_probes
 }

@@ -365,3 +365,32 @@ test "temporal join rejects inclusive late records and regressive marks" {
   op.on_watermark(@types.Watermark::from_seconds(20L))
   assert_eq(op.right_buffer.length(), 0)
 }
+
+
+///|
+test "temporal join candidate probes on sparse and single-key workloads" {
+  for keys = 1; keys <= 256; keys = keys * 256 {
+    let op = TemporalJoinOperator::new("probe_count", @types.Duration::from_seconds(2L), @types.Duration::from_seconds(3L))
+    let col = Collector::new()
+    let mut expected_matches = 0
+    for i = 0; i < 256; i = i + 1 {
+      let key = (i % keys).to_string()
+      op.process_right(@types.StreamRecord::data(key, @types.Timestamp::from_seconds(10L), @types.EventPayload::int(i.to_int64())), col)
+    }
+    for i = 0; i < 256; i = i + 1 {
+      let key = (i % keys).to_string()
+      op.process_left(@types.StreamRecord::data(key, @types.Timestamp::from_seconds(10L), @types.EventPayload::int(i.to_int64())), col)
+      let actual = col.drain()
+      let expected = 256 / keys
+      expected_matches = expected_matches + expected
+      assert_eq(actual.length(), expected)
+      for k = 0; k < expected; k = k + 1 {
+        assert_true(actual[k].get_payload().get_field("left") == Some(@types.EventPayload::int(i.to_int64())))
+        assert_true(actual[k].get_payload().get_field("right") == Some(@types.EventPayload::int(((i % keys) + k * keys).to_int64())))
+      }
+    }
+    assert_eq(expected_matches, 65536 / keys)
+    println("JOIN-PROBES keys=" + keys.to_string() + " visits=" + op.probe_count().to_string() + " matched=" + expected_matches.to_string())
+    assert_eq(op.probe_count(), 65536L)
+  }
+}
