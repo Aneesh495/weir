@@ -309,3 +309,59 @@ test "fixed window watermarks reject late records and never emit a duplicate int
     assert_eq(op.active_window_count(), 0)
   }
 }
+
+
+///|
+test "temporal join retains asymmetric future matches" {
+  let op = TemporalJoinOperator::new("asymmetric", @types.Duration::from_seconds(2L), @types.Duration::from_seconds(10L))
+  let col = Collector::new()
+  op.process_left(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(10L), @types.EventPayload::int(10L)), col)
+  op.on_watermark(@types.Watermark::from_seconds(15L))
+  op.process_right(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(18L), @types.EventPayload::int(18L)), col)
+  assert_eq(col.length(), 1)
+  assert_true(col.drain()[0].get_payload().get_field("left") == Some(@types.EventPayload::int(10L)))
+}
+
+///|
+test "temporal join expiration uses opposite-side maximum time" {
+  for lower = 1L; lower <= 4L; lower = lower + 1L {
+    for upper = 1L; upper <= 4L; upper = upper + 1L {
+      let op = TemporalJoinOperator::new("cutoffs", @types.Duration::from_seconds(lower), @types.Duration::from_seconds(upper))
+      let col = Collector::new()
+      for t = 1L; t <= 10L; t = t + 1L {
+        op.process_left(@types.StreamRecord::data("left", @types.Timestamp::from_seconds(t), @types.EventPayload::int(t)), col)
+        op.process_right(@types.StreamRecord::data("right", @types.Timestamp::from_seconds(t), @types.EventPayload::int(t)), col)
+      }
+      op.on_watermark(@types.Watermark::from_seconds(10L))
+      let mut left_count = 0
+      let mut right_count = 0
+      for t = 1L; t <= 10L; t = t + 1L {
+        if t + upper > 10L { left_count = left_count + 1 }
+        if t + lower > 10L { right_count = right_count + 1 }
+      }
+      assert_eq(op.left_buffer.length(), left_count)
+      assert_eq(op.right_buffer.length(), right_count)
+      assert_eq(col.length(), 0)
+    }
+  }
+}
+
+
+///|
+test "temporal join rejects inclusive late records and regressive marks" {
+  let op = TemporalJoinOperator::new("aligned", @types.Duration::from_seconds(10L), @types.Duration::from_seconds(2L))
+  let col = Collector::new()
+  op.process_right(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(10L), @types.EventPayload::int(10L)), col)
+  op.on_watermark(@types.Watermark::from_seconds(15L))
+  op.on_watermark(@types.Watermark::from_seconds(14L))
+  op.on_watermark(@types.Watermark::from_seconds(15L))
+  op.process_left(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(15L), @types.EventPayload::int(15L)), col)
+  op.process_right(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(14L), @types.EventPayload::int(14L)), col)
+  assert_eq(col.length(), 0)
+  assert_eq(op.metrics.dropped_records, 4L)
+  op.process_left(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(19L), @types.EventPayload::int(19L)), col)
+  assert_eq(col.length(), 1)
+  assert_true(col.drain()[0].get_payload().get_field("right") == Some(@types.EventPayload::int(10L)))
+  op.on_watermark(@types.Watermark::from_seconds(20L))
+  assert_eq(op.right_buffer.length(), 0)
+}
