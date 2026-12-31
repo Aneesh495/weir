@@ -102,6 +102,39 @@ general overflow-safe representation or an allowed-lateness model.
 
 The native tests enumerate retained records independently for 16
 asymmetric bound pairs, exercise actual future joins on each side,
-and check equality, late records, and regressive marks. The current
-join still scans the opposite buffer; there is no indexed lookup or
-throughput claim.
+and check equality, late records, and regressive marks. The join partitions each side into keyed arrays that retain encounter order.
+Only the opposite bucket with the incoming record's key is scanned; empty
+buckets are removed during watermark compaction.
+
+
+### Keyed temporal correlation
+
+Each retained record appears in exactly one bucket of its own side. By
+induction on arrival, a bucket is the restriction of the original encounter
+sequence to one key: append preserves that restriction, and watermark
+compaction filters each bucket in order using the same asymmetric cutoff.
+Since an interval match requires identical keys, probing only that bucket
+enumerates exactly the same candidates that the literal global scan could
+emit, in the same order and with the same payloads and arrival timestamps.
+Watermark compaction emits no join output; iteration order across buckets
+does not affect the observable records. An empty bucket is removed rather
+than kept as a permanently growing key index.
+
+For an incoming key k with n_k retained records on the opposite side,
+arrival work is expected O(1 + n_k) hash lookup and scan, versus O(N) for
+N total opposite records, excluding payload construction and key hashing
+cost. A watermark visits each retained record once, O(N + K) with K
+active keys. Transient compaction storage is O(N + K); the single-key case
+gets no scan reduction and still pays the map lookup overhead.
+
+The native candidate-probe counter counts actual opposite records visited,
+not hash operations or elapsed time. The baseline tests measured 65,536
+visits for 256 probes over 256 buffered rows, for both one key and 256
+distinct keys. The indexed regression requires 65,536 visits for the
+single-key workload and 256 for distinct keys, preserving every output
+position. A separate literal global-buffer oracle checks 16 asymmetric
+bound pairs across 48 data arrivals each, with mixed keys, out-of-order
+event timestamps, inclusive watermarks, late drops, retained counts and
+exact payload order. These are bounded algorithm-work and correctness
+checks, not a claim of 256x wall-clock speedup or distributed exactly-once
+execution.
