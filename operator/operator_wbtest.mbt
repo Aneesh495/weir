@@ -463,7 +463,7 @@ test "keyed temporal join matches literal arrival oracle across asymmetric bound
           assert_true(actual[k].get_payload().get_field("left") == Some(l))
           assert_true(actual[k].get_payload().get_field("right") == Some(r))
           assert_eq(actual[k].get_key(), key)
-          assert_eq(actual[k].get_timestamp(), record.get_timestamp())
+          assert_eq(actual[k].get_timestamp().to_millis(), record.get_timestamp().to_millis())
         }
         assert_eq(op.buffered_counts(), (left.length(), right.length()))
         assert_eq(op.probe_count(), expected_probes)

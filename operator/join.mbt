@@ -28,8 +28,8 @@ pub fn TemporalJoinOperator::new(
     name,
     lower_bound,
     upper_bound,
-    left_buffer: {},
-    right_buffer: {},
+    left_buffer: Map([]),
+    right_buffer: Map([]),
     metrics: OperatorMetrics::new(),
     watermark_seen: false,
     candidate_probes: 0L,
@@ -158,7 +158,7 @@ fn retained_join_buckets(
   buffer : Map[String, Array[@types.StreamRecord]],
   cutoff : @types.Timestamp,
 ) -> Map[String, Array[@types.StreamRecord]] {
-  let retained : Map[String, Array[@types.StreamRecord]] = {}
+  let retained : Map[String, Array[@types.StreamRecord]] = Map([])
   for key, bucket in buffer {
     let kept : Array[@types.StreamRecord] = []
     for i = 0; i < bucket.length(); i = i + 1 {
