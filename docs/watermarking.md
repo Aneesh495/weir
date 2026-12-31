@@ -81,3 +81,27 @@ Weir provides three configurable strategies via `LateDataHandler`:
 The keyed session operator merges intervals that touch, using one fixed positive gap. It emits and removes complete intervals on an inclusive watermark, rejects later-arriving data at or before that watermark, and suppresses duplicate or regressing session watermarks. This stricter contract is scoped to session mode; fixed-window operators retain their existing behavior.
 
 Run `moon run cmd/session-replay` to inspect the actual native summaries, forwarded watermarks and active-window counts for every history of length zero through four over four synthetic records and three control markers. Every history ends with a final watermark. The records use two keys, integer values and timestamps in seconds; receipt timestamps are milliseconds. `python3 tools/session_replay_verify.py` creates a deterministic source-only archive, executes the native tests and replay in an isolated extracted directory, and checks every output against an independent literal tick oracle. Use `--archive session-source.zip` to save the verified, independently runnable source subset without overwriting any existing file. These are bounded offline controls, not production stream ingestion or a distributed throughput benchmark.
+
+
+### Asymmetric interval join retention
+
+For a left event at time L, the accepted right interval is
+[L - lower, L + upper]. Equivalently a right event at time R admits
+left events in [R - upper, R + lower]. Given one inclusive watermark W
+already aligned across both inputs, no future on-time right event can
+join left L when L + upper <= W. Symmetrically a right R is expired when
+R + lower <= W. Therefore the two buffer cutoffs are W - upper and
+W - lower respectively, and equality is expired. Applying the shorter
+cutoff to both sides may discard a still-matchable event.
+
+The interval join now rejects data at or below a seen watermark and
+duplicate/regressive watermarks, with a separate first-mark flag.
+The caller supplies an aligned mark, not an individual input frontier.
+The existing timestamp/duration arithmetic applies; this is not a
+general overflow-safe representation or an allowed-lateness model.
+
+The native tests enumerate retained records independently for 16
+asymmetric bound pairs, exercise actual future joins on each side,
+and check equality, late records, and regressive marks. The current
+join still scans the opposite buffer; there is no indexed lookup or
+throughput claim.

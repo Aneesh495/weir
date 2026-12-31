@@ -13,6 +13,7 @@ pub struct TemporalJoinOperator {
   left_buffer : Array[@types.StreamRecord]
   right_buffer : Array[@types.StreamRecord]
   metrics : OperatorMetrics
+  mut watermark_seen : Bool
 }
 
 ///|
@@ -29,6 +30,7 @@ pub fn TemporalJoinOperator::new(
     left_buffer: [],
     right_buffer: [],
     metrics: OperatorMetrics::new(),
+    watermark_seen: false,
   }
 }
 
@@ -43,6 +45,10 @@ pub fn TemporalJoinOperator::process_left(
   if record.is_data() {
     let key = record.get_key()
     let ts = record.get_timestamp()
+    if self.watermark_seen && ts <= self.metrics.current_watermark.get_timestamp() {
+      self.metrics.record_drop()
+      return
+    }
     let min_ts = ts.sub_duration(self.lower_bound)
     let max_ts = ts.add_duration(self.upper_bound)
 
@@ -78,6 +84,10 @@ pub fn TemporalJoinOperator::process_right(
   if record.is_data() {
     let key = record.get_key()
     let ts = record.get_timestamp()
+    if self.watermark_seen && ts <= self.metrics.current_watermark.get_timestamp() {
+      self.metrics.record_drop()
+      return
+    }
     let min_ts = ts.sub_duration(self.upper_bound)
     let max_ts = ts.add_duration(self.lower_bound)
 
@@ -108,11 +118,22 @@ pub fn TemporalJoinOperator::on_watermark(
   self : TemporalJoinOperator,
   wm : @types.Watermark,
 ) -> Unit {
-  let cutoff = wm.get_timestamp().sub_duration(self.lower_bound)
+  if self.watermark_seen && wm <= self.metrics.current_watermark {
+    self.metrics.record_drop()
+    return
+  }
+  self.watermark_seen = true
+  self.metrics.update_watermark(wm)
+
+  // Left t can match a future right timestamp at most t + upper.
+  // Right t can match a future left timestamp at most t + lower.
+  // The aligned watermark is inclusive, so equality is already complete.
+  let left_cutoff = wm.get_timestamp().sub_duration(self.upper_bound)
+  let right_cutoff = wm.get_timestamp().sub_duration(self.lower_bound)
 
   let new_left : Array[@types.StreamRecord] = []
   for i = 0; i < self.left_buffer.length(); i = i + 1 {
-    if self.left_buffer[i].get_timestamp() >= cutoff {
+    if self.left_buffer[i].get_timestamp() > left_cutoff {
       new_left.push(self.left_buffer[i])
     }
   }
@@ -123,7 +144,7 @@ pub fn TemporalJoinOperator::on_watermark(
 
   let new_right : Array[@types.StreamRecord] = []
   for i = 0; i < self.right_buffer.length(); i = i + 1 {
-    if self.right_buffer[i].get_timestamp() >= cutoff {
+    if self.right_buffer[i].get_timestamp() > right_cutoff {
       new_right.push(self.right_buffer[i])
     }
   }

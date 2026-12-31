@@ -345,3 +345,23 @@ test "temporal join expiration uses opposite-side maximum time" {
     }
   }
 }
+
+
+///|
+test "temporal join rejects inclusive late records and regressive marks" {
+  let op = TemporalJoinOperator::new("aligned", @types.Duration::from_seconds(10L), @types.Duration::from_seconds(2L))
+  let col = Collector::new()
+  op.process_right(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(10L), @types.EventPayload::int(10L)), col)
+  op.on_watermark(@types.Watermark::from_seconds(15L))
+  op.on_watermark(@types.Watermark::from_seconds(14L))
+  op.on_watermark(@types.Watermark::from_seconds(15L))
+  op.process_left(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(15L), @types.EventPayload::int(15L)), col)
+  op.process_right(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(14L), @types.EventPayload::int(14L)), col)
+  assert_eq(col.length(), 0)
+  assert_eq(op.metrics.dropped_records, 4L)
+  op.process_left(@types.StreamRecord::data("k", @types.Timestamp::from_seconds(19L), @types.EventPayload::int(19L)), col)
+  assert_eq(col.length(), 1)
+  assert_true(col.drain()[0].get_payload().get_field("right") == Some(@types.EventPayload::int(10L)))
+  op.on_watermark(@types.Watermark::from_seconds(20L))
+  assert_eq(op.right_buffer.length(), 0)
+}
