@@ -339,8 +339,7 @@ test "temporal join expiration uses opposite-side maximum time" {
         if t + upper > 10L { left_count = left_count + 1 }
         if t + lower > 10L { right_count = right_count + 1 }
       }
-      assert_eq(op.left_buffer.length(), left_count)
-      assert_eq(op.right_buffer.length(), right_count)
+      assert_eq(op.buffered_counts(), (left_count, right_count))
       assert_eq(col.length(), 0)
     }
   }
@@ -363,7 +362,8 @@ test "temporal join rejects inclusive late records and regressive marks" {
   assert_eq(col.length(), 1)
   assert_true(col.drain()[0].get_payload().get_field("right") == Some(@types.EventPayload::int(10L)))
   op.on_watermark(@types.Watermark::from_seconds(20L))
-  assert_eq(op.right_buffer.length(), 0)
+  let (_, right_count) = op.buffered_counts()
+  assert_eq(right_count, 0)
 }
 
 
@@ -391,6 +391,88 @@ test "temporal join candidate probes on sparse and single-key workloads" {
     }
     assert_eq(expected_matches, 65536 / keys)
     println("JOIN-PROBES keys=" + keys.to_string() + " visits=" + op.probe_count().to_string() + " matched=" + expected_matches.to_string())
-    assert_eq(op.probe_count(), 65536L)
+    assert_eq(op.probe_count(), expected_matches.to_int64())
+  }
+}
+
+
+///|
+// Literal global encounter-order oracle: compare pairs after every arrival,
+// including time-disordered records before and after an aligned watermark.
+test "keyed temporal join matches literal arrival oracle across asymmetric bounds" {
+  for lower = 1L; lower <= 4L; lower = lower + 1L {
+    for upper = 1L; upper <= 4L; upper = upper + 1L {
+      let op = TemporalJoinOperator::new("literal", @types.Duration::from_seconds(lower), @types.Duration::from_seconds(upper))
+      let col = Collector::new()
+      let mut left : Array[@types.StreamRecord] = []
+      let mut right : Array[@types.StreamRecord] = []
+      let mut expected_probes = 0L
+      let mut expected_drops = 0L
+      for i = 0; i < 48; i = i + 1 {
+        if i == 24 {
+          op.on_watermark(@types.Watermark::from_seconds(12L))
+          let lkeep : Array[@types.StreamRecord] = []
+          let rkeep : Array[@types.StreamRecord] = []
+          for k = 0; k < left.length(); k = k + 1 {
+            if left[k].get_timestamp().to_millis() + upper * 1000L > 12000L { lkeep.push(left[k]) }
+          }
+          for k = 0; k < right.length(); k = k + 1 {
+            if right[k].get_timestamp().to_millis() + lower * 1000L > 12000L { rkeep.push(right[k]) }
+          }
+          left = lkeep
+          right = rkeep
+        }
+        let key = ((i * 7 + i / 3) % 5).to_string()
+        let time = ((i * 11) % 21).to_int64()
+        let record = @types.StreamRecord::data(key, @types.Timestamp::from_seconds(time), @types.EventPayload::int(i.to_int64()))
+        let on_left = i % 3 != 0
+        let late = i >= 24 && time <= 12L
+        let expected : Array[(@types.EventPayload, @types.EventPayload)] = []
+        if late {
+          expected_drops = expected_drops + 1L
+        } else if on_left {
+          for k = 0; k < right.length(); k = k + 1 {
+            let other = right[k]
+            let delta = other.get_timestamp().to_millis() - time * 1000L
+            if other.get_key() == key {
+              expected_probes = expected_probes + 1L
+              if delta >= -lower * 1000L && delta <= upper * 1000L {
+                expected.push((record.get_payload(), other.get_payload()))
+              }
+            }
+          }
+          left.push(record)
+        } else {
+          for k = 0; k < left.length(); k = k + 1 {
+            let other = left[k]
+            let delta = time * 1000L - other.get_timestamp().to_millis()
+            if other.get_key() == key {
+              expected_probes = expected_probes + 1L
+              if delta >= -lower * 1000L && delta <= upper * 1000L {
+                expected.push((other.get_payload(), record.get_payload()))
+              }
+            }
+          }
+          right.push(record)
+        }
+        if on_left { op.process_left(record, col) } else { op.process_right(record, col) }
+        let actual = col.drain()
+        assert_eq(actual.length(), expected.length())
+        for k = 0; k < actual.length(); k = k + 1 {
+          let (l, r) = expected[k]
+          assert_true(actual[k].get_payload().get_field("left") == Some(l))
+          assert_true(actual[k].get_payload().get_field("right") == Some(r))
+          assert_eq(actual[k].get_key(), key)
+          assert_eq(actual[k].get_timestamp(), record.get_timestamp())
+        }
+        assert_eq(op.buffered_counts(), (left.length(), right.length()))
+        assert_eq(op.probe_count(), expected_probes)
+        assert_eq(op.metrics.dropped_records, expected_drops)
+      }
+      op.on_watermark(@types.Watermark::from_seconds(30L))
+      assert_eq(op.buffered_counts(), (0, 0))
+      assert_eq(op.left_buffer.length(), 0)
+      assert_eq(op.right_buffer.length(), 0)
+    }
   }
 }

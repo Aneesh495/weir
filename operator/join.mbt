@@ -10,8 +10,8 @@ pub struct TemporalJoinOperator {
   name : String
   lower_bound : @types.Duration
   upper_bound : @types.Duration
-  left_buffer : Array[@types.StreamRecord]
-  right_buffer : Array[@types.StreamRecord]
+  mut left_buffer : Map[String, Array[@types.StreamRecord]]
+  mut right_buffer : Map[String, Array[@types.StreamRecord]]
   metrics : OperatorMetrics
   mut watermark_seen : Bool
   mut candidate_probes : Int64
@@ -28,8 +28,8 @@ pub fn TemporalJoinOperator::new(
     name,
     lower_bound,
     upper_bound,
-    left_buffer: [],
-    right_buffer: [],
+    left_buffer: {},
+    right_buffer: {},
     metrics: OperatorMetrics::new(),
     watermark_seen: false,
     candidate_probes: 0L,
@@ -54,25 +54,28 @@ pub fn TemporalJoinOperator::process_left(
     let min_ts = ts.sub_duration(self.lower_bound)
     let max_ts = ts.add_duration(self.upper_bound)
 
-    // Probe right buffer for matching keys within [min_ts, max_ts]
-    for i = 0; i < self.right_buffer.length(); i = i + 1 {
-      self.candidate_probes = self.candidate_probes + 1L
-      let r_entry = self.right_buffer[i]
-      if r_entry.get_key() == key {
-        let r_ts = r_entry.get_timestamp()
-        if r_ts >= min_ts && r_ts <= max_ts {
-          let joined_payload = @types.EventPayload::map([
-            ("left", record.get_payload()),
-            ("right", r_entry.get_payload()),
-          ])
-          let joined_rec = @types.StreamRecord::data(key, ts, joined_payload)
-          self.metrics.record_out()
-          out.collect(joined_rec)
+    // Only records sharing the key can match, in original arrival order.
+    match self.right_buffer.get(key) {
+      Some(bucket) =>
+        for i = 0; i < bucket.length(); i = i + 1 {
+          self.candidate_probes = self.candidate_probes + 1L
+          let r_entry = bucket[i]
+          let r_ts = r_entry.get_timestamp()
+          if r_ts >= min_ts && r_ts <= max_ts {
+            let joined_payload = @types.EventPayload::map([
+              ("left", record.get_payload()),
+              ("right", r_entry.get_payload()),
+            ])
+            self.metrics.record_out()
+            out.collect(@types.StreamRecord::data(key, ts, joined_payload))
+          }
         }
-      }
+      None => ()
     }
-
-    self.left_buffer.push(record)
+    match self.left_buffer.get(key) {
+      Some(bucket) => bucket.push(record)
+      None => self.left_buffer[key] = [record]
+    }
   }
 }
 
@@ -94,25 +97,28 @@ pub fn TemporalJoinOperator::process_right(
     let min_ts = ts.sub_duration(self.upper_bound)
     let max_ts = ts.add_duration(self.lower_bound)
 
-    // Probe left buffer for matching keys within [min_ts, max_ts]
-    for i = 0; i < self.left_buffer.length(); i = i + 1 {
-      self.candidate_probes = self.candidate_probes + 1L
-      let l_entry = self.left_buffer[i]
-      if l_entry.get_key() == key {
-        let l_ts = l_entry.get_timestamp()
-        if l_ts >= min_ts && l_ts <= max_ts {
-          let joined_payload = @types.EventPayload::map([
-            ("left", l_entry.get_payload()),
-            ("right", record.get_payload()),
-          ])
-          let joined_rec = @types.StreamRecord::data(key, ts, joined_payload)
-          self.metrics.record_out()
-          out.collect(joined_rec)
+    // Preserve the opposite encounter order even for out-of-order event time.
+    match self.left_buffer.get(key) {
+      Some(bucket) =>
+        for i = 0; i < bucket.length(); i = i + 1 {
+          self.candidate_probes = self.candidate_probes + 1L
+          let l_entry = bucket[i]
+          let l_ts = l_entry.get_timestamp()
+          if l_ts >= min_ts && l_ts <= max_ts {
+            let joined_payload = @types.EventPayload::map([
+              ("left", l_entry.get_payload()),
+              ("right", record.get_payload()),
+            ])
+            self.metrics.record_out()
+            out.collect(@types.StreamRecord::data(key, ts, joined_payload))
+          }
         }
-      }
+      None => ()
     }
-
-    self.right_buffer.push(record)
+    match self.right_buffer.get(key) {
+      Some(bucket) => bucket.push(record)
+      None => self.right_buffer[key] = [record]
+    }
   }
 }
 
@@ -135,31 +141,49 @@ pub fn TemporalJoinOperator::on_watermark(
   let left_cutoff = wm.get_timestamp().sub_duration(self.upper_bound)
   let right_cutoff = wm.get_timestamp().sub_duration(self.lower_bound)
 
-  let new_left : Array[@types.StreamRecord] = []
-  for i = 0; i < self.left_buffer.length(); i = i + 1 {
-    if self.left_buffer[i].get_timestamp() > left_cutoff {
-      new_left.push(self.left_buffer[i])
-    }
-  }
-  self.left_buffer.clear()
-  for i = 0; i < new_left.length(); i = i + 1 {
-    self.left_buffer.push(new_left[i])
-  }
-
-  let new_right : Array[@types.StreamRecord] = []
-  for i = 0; i < self.right_buffer.length(); i = i + 1 {
-    if self.right_buffer[i].get_timestamp() > right_cutoff {
-      new_right.push(self.right_buffer[i])
-    }
-  }
-  self.right_buffer.clear()
-  for i = 0; i < new_right.length(); i = i + 1 {
-    self.right_buffer.push(new_right[i])
-  }
+  self.left_buffer = retained_join_buckets(self.left_buffer, left_cutoff)
+  self.right_buffer = retained_join_buckets(self.right_buffer, right_cutoff)
 }
 
 ///|
 /// Count of opposite-buffer records visited during data arrival.
 pub fn TemporalJoinOperator::probe_count(self : TemporalJoinOperator) -> Int64 {
   self.candidate_probes
+}
+
+///|
+/// Compact each bucket independently and discard expired keys entirely.
+/// Watermarks do not emit pairs, so cross-key iteration order is irrelevant.
+fn retained_join_buckets(
+  buffer : Map[String, Array[@types.StreamRecord]],
+  cutoff : @types.Timestamp,
+) -> Map[String, Array[@types.StreamRecord]] {
+  let retained : Map[String, Array[@types.StreamRecord]] = {}
+  for key, bucket in buffer {
+    let kept : Array[@types.StreamRecord] = []
+    for i = 0; i < bucket.length(); i = i + 1 {
+      if bucket[i].get_timestamp() > cutoff {
+        kept.push(bucket[i])
+      }
+    }
+    if kept.length() > 0 {
+      retained[key] = kept
+    }
+  }
+  retained
+}
+
+///|
+fn join_buffer_length(buffer : Map[String, Array[@types.StreamRecord]]) -> Int {
+  let mut count = 0
+  for _, bucket in buffer {
+    count = count + bucket.length()
+  }
+  count
+}
+
+///|
+/// Returns total retained records on either side, not the number of keys.
+pub fn TemporalJoinOperator::buffered_counts(self : TemporalJoinOperator) -> (Int, Int) {
+  (join_buffer_length(self.left_buffer), join_buffer_length(self.right_buffer))
 }
