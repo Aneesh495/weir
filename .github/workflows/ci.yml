@@ -47,7 +47,7 @@ jobs:
       - name: Verify exact detached fixed-window source kit
         run: python3 tools/fixed_source_kit.py "$RUNNER_TEMP/weir-fixed-window-source.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fixed-window-source-${{ matrix.os }}-${{ matrix.python-version }}
           path: ${{ runner.temp }}/weir-fixed-window-source.zip
