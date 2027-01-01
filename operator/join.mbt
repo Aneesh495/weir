@@ -4,6 +4,70 @@
 /// Buffers records from two streams within a temporal window relative to event-time
 /// and emits matched pairs that share matching partition keys.
 
+
+///|
+/// A translated threshold can lie outside the timestamp domain. Keeping
+/// that distinction (rather than clamping) is necessary for strict cutoffs.
+priv enum JoinThreshold {
+  BelowDomain
+  InDomain(Int64)
+  AboveDomain
+}
+
+///|
+fn join_shift_add(value : Int64, delta : Int64) -> JoinThreshold {
+  let low = -9223372036854775807L - 1L
+  let high = 9223372036854775807L
+  if delta > 0L && value > high - delta {
+    AboveDomain
+  } else if delta < 0L && value < low - delta {
+    BelowDomain
+  } else {
+    InDomain(value + delta)
+  }
+}
+
+///|
+fn join_shift_sub(value : Int64, delta : Int64) -> JoinThreshold {
+  let low = -9223372036854775807L - 1L
+  let high = 9223372036854775807L
+  // Avoid negating delta: MIN has no representable positive counterpart.
+  if delta > 0L && value < low + delta {
+    BelowDomain
+  } else if delta < 0L && value > high + delta {
+    AboveDomain
+  } else {
+    InDomain(value - delta)
+  }
+}
+
+///|
+fn join_at_least(time : Int64, threshold : JoinThreshold) -> Bool {
+  match threshold {
+    BelowDomain => true
+    AboveDomain => false
+    InDomain(value) => time >= value
+  }
+}
+
+///|
+fn join_at_most(time : Int64, threshold : JoinThreshold) -> Bool {
+  match threshold {
+    BelowDomain => false
+    AboveDomain => true
+    InDomain(value) => time <= value
+  }
+}
+
+///|
+fn join_strictly_after(time : Int64, threshold : JoinThreshold) -> Bool {
+  match threshold {
+    BelowDomain => true
+    AboveDomain => false
+    InDomain(value) => time > value
+  }
+}
+
 ///|
 /// Temporal interval window join operator.
 pub struct TemporalJoinOperator {
@@ -51,8 +115,8 @@ pub fn TemporalJoinOperator::process_left(
       self.metrics.record_drop()
       return
     }
-    let min_ts = ts.sub_duration(self.lower_bound)
-    let max_ts = ts.add_duration(self.upper_bound)
+    let min_ts = join_shift_sub(ts.to_micros(), self.lower_bound.to_micros())
+    let max_ts = join_shift_add(ts.to_micros(), self.upper_bound.to_micros())
 
     // Only records sharing the key can match, in original arrival order.
     match self.right_buffer.get(key) {
@@ -61,7 +125,7 @@ pub fn TemporalJoinOperator::process_left(
           self.candidate_probes = self.candidate_probes + 1L
           let r_entry = bucket[i]
           let r_ts = r_entry.get_timestamp()
-          if r_ts >= min_ts && r_ts <= max_ts {
+          if join_at_least(r_ts.to_micros(), min_ts) && join_at_most(r_ts.to_micros(), max_ts) {
             let joined_payload = @types.EventPayload::map([
               ("left", record.get_payload()),
               ("right", r_entry.get_payload()),
@@ -94,8 +158,8 @@ pub fn TemporalJoinOperator::process_right(
       self.metrics.record_drop()
       return
     }
-    let min_ts = ts.sub_duration(self.upper_bound)
-    let max_ts = ts.add_duration(self.lower_bound)
+    let min_ts = join_shift_sub(ts.to_micros(), self.upper_bound.to_micros())
+    let max_ts = join_shift_add(ts.to_micros(), self.lower_bound.to_micros())
 
     // Preserve the opposite encounter order even for out-of-order event time.
     match self.left_buffer.get(key) {
@@ -104,7 +168,7 @@ pub fn TemporalJoinOperator::process_right(
           self.candidate_probes = self.candidate_probes + 1L
           let l_entry = bucket[i]
           let l_ts = l_entry.get_timestamp()
-          if l_ts >= min_ts && l_ts <= max_ts {
+          if join_at_least(l_ts.to_micros(), min_ts) && join_at_most(l_ts.to_micros(), max_ts) {
             let joined_payload = @types.EventPayload::map([
               ("left", l_entry.get_payload()),
               ("right", record.get_payload()),
@@ -138,8 +202,8 @@ pub fn TemporalJoinOperator::on_watermark(
   // Left t can match a future right timestamp at most t + upper.
   // Right t can match a future left timestamp at most t + lower.
   // The aligned watermark is inclusive, so equality is already complete.
-  let left_cutoff = wm.get_timestamp().sub_duration(self.upper_bound)
-  let right_cutoff = wm.get_timestamp().sub_duration(self.lower_bound)
+  let left_cutoff = join_shift_sub(wm.get_timestamp().to_micros(), self.upper_bound.to_micros())
+  let right_cutoff = join_shift_sub(wm.get_timestamp().to_micros(), self.lower_bound.to_micros())
 
   self.left_buffer = retained_join_buckets(self.left_buffer, left_cutoff)
   self.right_buffer = retained_join_buckets(self.right_buffer, right_cutoff)
@@ -156,13 +220,13 @@ pub fn TemporalJoinOperator::probe_count(self : TemporalJoinOperator) -> Int64 {
 /// Watermarks do not emit pairs, so cross-key iteration order is irrelevant.
 fn retained_join_buckets(
   buffer : Map[String, Array[@types.StreamRecord]],
-  cutoff : @types.Timestamp,
+  cutoff : JoinThreshold,
 ) -> Map[String, Array[@types.StreamRecord]] {
   let retained : Map[String, Array[@types.StreamRecord]] = Map([])
   for key, bucket in buffer {
     let kept : Array[@types.StreamRecord] = []
     for i = 0; i < bucket.length(); i = i + 1 {
-      if bucket[i].get_timestamp() > cutoff {
+      if join_strictly_after(bucket[i].get_timestamp().to_micros(), cutoff) {
         kept.push(bucket[i])
       }
     }
