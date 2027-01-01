@@ -97,8 +97,9 @@ cutoff to both sides may discard a still-matchable event.
 The interval join now rejects data at or below a seen watermark and
 duplicate/regressive watermarks, with a separate first-mark flag.
 The caller supplies an aligned mark, not an individual input frontier.
-The existing timestamp/duration arithmetic applies; this is not a
-general overflow-safe representation or an allowed-lateness model.
+Join thresholds preserve out-of-domain comparisons as described below;
+other timestamp/duration operations remain outside this guarantee. This is
+not an allowed-lateness model.
 
 The native tests enumerate retained records independently for 16
 asymmetric bound pairs, exercise actual future joins on each side,
@@ -138,3 +139,32 @@ event timestamps, inclusive watermarks, late drops, retained counts and
 exact payload order. These are bounded algorithm-work and correctness
 checks, not a claim of 256x wall-clock speedup or distributed exactly-once
 execution.
+
+### Exact comparisons at integer timestamp limits
+
+The join stores signed 64-bit microseconds. Ordinary fixed-width addition
+can wrap an upper endpoint past the minimum timestamp, producing an empty
+or spurious interval; subtracting a duration from a watermark can similarly
+wrap below the minimum. Saturating a strict retention cutoff is also wrong:
+if the exact threshold lies below the domain, even the minimum timestamp
+must be retained. An endpoint is therefore translated once per arrival or
+watermark into one of three ordered states: below-domain, exact Int64, or
+above-domain. Overflow detection compares against safe rearranged bounds
+before arithmetic. For addition with positive delta d, overflow occurs iff
+x > MAX - d; for negative d, underflow iff x < MIN - d. Subtraction uses
+MIN + d or MAX + d, so even a delta of MIN is never negated.
+
+An inclusive lower comparison against below-domain is always true; against
+above-domain it is always false. Upper comparisons are dual, and a strict
+retention comparison obeys the same three-state ordering. This is exactly
+the comparison to the mathematical integer x +/- d, without allocating an
+arbitrary-precision number or changing the record/key representation. The
+keyed scan retains its O(1 + n_k) expected visit bound, with constant-time
+threshold comparisons; no wall-clock speedup is claimed.
+
+The native golden fixtures use unbounded integer differences for 1,225
+pairs of timestamps and nonnegative asymmetric bounds (2,450 arrival
+orders) and 245 inclusive retention cases, including the signed minimum
+and maximum. Existing ordinary-range, keyed-probe, late-event and replay
+checks remain. The guarantee is scoped to temporal-join comparisons, not
+all raw timestamp constructors or other window arithmetic.

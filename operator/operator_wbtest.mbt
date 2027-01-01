@@ -476,3 +476,132 @@ test "keyed temporal join matches literal arrival oracle across asymmetric bound
     }
   }
 }
+
+ 
+///|
+// Golden truth tables generated using unbounded integer subtraction, not
+// the representable endpoint arithmetic of the join operator.
+test "temporal join matches exact differences at signed timestamp limits" {
+  let times = [(-9223372036854775807L - 1L), -9223372036854775807L, -1L, 0L, 1L, 9223372036854775806L, 9223372036854775807L]
+  let bounds = [0L, 1L, 2L, 9223372036854775806L, 9223372036854775807L]
+  let expected = [
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, false, true, true, true, true, false, true, true, true, true, false, true, true, true, true, false, true, true, true, true, false, true, true,
+    true, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false, true, false, false,
+    false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true, true,
+    false, false, false, true, true, false, false, false, true, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false,
+    true, false, false, false, false, true, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, true, true, true, true, false, true,
+    true, true, true, false, true, true, true, true, false, true, true, true, true, false, true, true, true, true, false, false, true, true, true, false,
+    false, true, true, true, false, false, true, true, true, false, false, true, true, true, false, false, true, true, true, false, false, false, false, true,
+    false, false, false, false, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, false,
+    false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, false, true, true, true, true, false, true, true, true, true, false, true, true, true, true, false, true, true, true, true, false, true, true,
+    true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true, true, false, false,
+    false, true, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false, true, false, false, false, false, true, false,
+    false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true, true,
+    false, false, false, true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true,
+    true, false, false, false, true, true, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, true, true, true, true, true, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, true, true, true, true, false, true,
+    true, true, true, false, true, true, true, true, false, true, true, true, true, false, true, true, true, true, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, false,
+    false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true,
+  ]
+  let mut index = 0
+  for left in times {
+    for right in times {
+      for lower in bounds {
+        for upper in bounds {
+          let l = @types.StreamRecord::data("k", @types.Timestamp::from_micros(left), @types.EventPayload::int(11L))
+          let r = @types.StreamRecord::data("k", @types.Timestamp::from_micros(right), @types.EventPayload::int(22L))
+          for mode = 0; mode < 2; mode = mode + 1 {
+            let op = TemporalJoinOperator::new("exact_delta", @types.Duration::from_micros(lower), @types.Duration::from_micros(upper))
+            let col = Collector::new()
+            if mode == 0 {
+              op.process_left(l, col)
+              op.process_right(r, col)
+            } else {
+              op.process_right(r, col)
+              op.process_left(l, col)
+            }
+            let rows = col.drain()
+            assert_eq(rows.length(), if expected[index] { 1 } else { 0 })
+            if expected[index] {
+              assert_true(rows[0].get_payload().get_field("left") == Some(@types.EventPayload::int(11L)))
+              assert_true(rows[0].get_payload().get_field("right") == Some(@types.EventPayload::int(22L)))
+              assert_eq(rows[0].get_timestamp().to_micros(), if mode == 0 { right } else { left })
+            }
+          }
+          index = index + 1
+        }
+      }
+    }
+  }
+  assert_eq(index, expected.length())
+}
+
+///|
+test "temporal join retention is exact when cutoff would underflow" {
+  let times = [(-9223372036854775807L - 1L), -9223372036854775807L, -1L, 0L, 1L, 9223372036854775806L, 9223372036854775807L]
+  let bounds = [0L, 1L, 2L, 9223372036854775806L, 9223372036854775807L]
+  let expected = [
+    false, true, true, true, true, false, false, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, false, true, true, true, true, false, false, false,
+    false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, true,
+    true, true, true, true, true, true, true, true, false, true, true, true, true, false, false, true, true, true, false, false, false, true, true, false,
+    false, false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    false, true, true, true, true, false, false, true, true, true, false, false, false, false, true, false, false, false, false, false, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, true, true, true, true, false, false, false,
+    true, true, false, false, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, false, true, true, true, true, false, false, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    false, true, true, true, true,
+  ]
+  let mut index = 0
+  for time in times {
+    for mark in times {
+      for bound in bounds {
+        let op = TemporalJoinOperator::new("exact_retention", @types.Duration::from_micros(bound), @types.Duration::from_micros(bound))
+        let col = Collector::new()
+        op.process_left(@types.StreamRecord::data("l", @types.Timestamp::from_micros(time), @types.EventPayload::int(time)), col)
+        op.process_right(@types.StreamRecord::data("r", @types.Timestamp::from_micros(time), @types.EventPayload::int(time)), col)
+        op.on_watermark(@types.Watermark::from_timestamp(@types.Timestamp::from_micros(mark)))
+        let count = if expected[index] { 1 } else { 0 }
+        assert_eq(op.buffered_counts(), (count, count))
+        index = index + 1
+      }
+    }
+  }
+  assert_eq(index, expected.length())
+}
