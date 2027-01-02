@@ -169,6 +169,81 @@ fn merge_unordered_with_work(
 }
 
 ///|
+/// Build a sorted copy for exact membership. The input order and duplicate
+/// instances remain untouched; this index is only a membership predicate.
+fn retired_index_with_work(result : MergeResult) -> (Array[TimeWindow], Int64) {
+  let mut sorted : Array[TimeWindow] = []
+  let mut work = 0L
+  for i = 0; i < result.retired_windows.length(); i = i + 1 {
+    sorted.push(result.retired_windows[i])
+    work = work + 1L
+  }
+  let n = sorted.length()
+  let mut width = 1
+  while width < n {
+    let next : Array[TimeWindow] = []
+    let mut left = 0
+    while left < n {
+      let middle = if width > n - left { n } else { left + width }
+      let stop = if width > n - middle { n } else { middle + width }
+      let mut i = left
+      let mut j = middle
+      while i < middle || j < stop {
+        if j >= stop || (i < middle && sorted[i] <= sorted[j]) {
+          next.push(sorted[i])
+          i = i + 1
+        } else {
+          next.push(sorted[j])
+          j = j + 1
+        }
+        work = work + 1L
+      }
+      left = stop
+    }
+    sorted = next
+    width = if width > n - width { n } else { width * 2 }
+  }
+  (sorted, work)
+}
+
+///|
+fn retired_contains_with_work(
+  sorted : Array[TimeWindow],
+  target : TimeWindow,
+) -> (Bool, Int64) {
+  let mut lo = 0
+  let mut hi = sorted.length()
+  let mut work = 0L
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2
+    let found = sorted[mid]
+    work = work + 1L
+    if found == target {
+      return (true, work)
+    }
+    if found < target {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  (false, work)
+}
+
+///|
+/// Returns a reusable exact predicate over retired endpoints. Each query
+/// is logarithmic in the number of retired windows, regardless of their order.
+pub fn SessionWindowMerger::retired_membership(
+  result : MergeResult,
+) -> (TimeWindow) -> Bool {
+  let (sorted, _) = retired_index_with_work(result)
+  fn(win) {
+    let (present, _) = retired_contains_with_work(sorted, win)
+    present
+  }
+}
+
+///|
 /// Replaces absorbed windows with the merged window in an active window set.
 pub fn SessionWindowMerger::update_window_list(
   existing : Array[TimeWindow],
@@ -184,16 +259,11 @@ fn update_window_list_with_work(
   result : MergeResult,
 ) -> (Array[TimeWindow], Int64) {
   let updated : Array[TimeWindow] = []
-  let mut work = 0L
+  let (sorted, build_work) = retired_index_with_work(result)
+  let mut work = build_work
   for i = 0; i < existing.length(); i = i + 1 {
-    let mut was_retired = false
-    for j = 0; j < result.retired_windows.length(); j = j + 1 {
-      work = work + 1L
-      if existing[i] == result.retired_windows[j] {
-        was_retired = true
-        break
-      }
-    }
+    let (was_retired, query_work) = retired_contains_with_work(sorted, existing[i])
+    work = work + query_work
     if !was_retired {
       updated.push(existing[i])
     }
