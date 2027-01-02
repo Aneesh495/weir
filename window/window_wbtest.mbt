@@ -284,3 +284,94 @@ test "small signed window assignments match independent enumerated interval orac
     }
   }
 }
+
+///|
+fn session_fixture(start : Int, end : Int) -> TimeWindow {
+  TimeWindow::new(
+    @types.Timestamp::from_micros(start.to_int64()),
+    @types.Timestamp::from_micros(end.to_int64()),
+  )
+}
+
+///|
+/// Independent graph reachability oracle over the original intervals.
+fn session_component_oracle(
+  existing : Array[TimeWindow],
+  candidate : TimeWindow,
+) -> MergeResult {
+  let windows : Array[TimeWindow] = []
+  for i = 0; i < existing.length(); i = i + 1 {
+    windows.push(existing[i])
+  }
+  windows.push(candidate)
+  let reached = FixedArray::make(windows.length(), false)
+  let queue : Array[Int] = [existing.length()]
+  reached[existing.length()] = true
+  let mut head = 0
+  while head < queue.length() {
+    let u = windows[queue[head]]
+    head = head + 1
+    for i = 0; i < windows.length(); i = i + 1 {
+      let v = windows[i]
+      if !reached[i] && u.start <= v.end && v.start <= u.end {
+        reached[i] = true
+        queue.push(i)
+      }
+    }
+  }
+  let mut merged = candidate
+  let retired : Array[TimeWindow] = []
+  for i = 0; i < existing.length(); i = i + 1 {
+    if reached[i] {
+      retired.push(existing[i])
+      merged = merged.merge(existing[i])
+    }
+  }
+  { merged_window: merged, retired_windows: retired }
+}
+
+///|
+test "session merger matches independent components and preserves retired order" {
+  for seed = 0; seed < 160; seed = seed + 1 {
+    let existing : Array[TimeWindow] = []
+    let mut state = seed + 1
+    for i = 0; i < 12; i = i + 1 {
+      state = (state * 37 + 17) % 1009
+      let start = state % 31 - 15
+      state = (state * 37 + 17) % 1009
+      existing.push(session_fixture(start, start + state % 6))
+    }
+    let candidate = session_fixture(seed % 19 - 9, seed % 19 - 6)
+    let expected = session_component_oracle(existing, candidate)
+    let actual = SessionWindowMerger::merge(existing, candidate)
+    assert_true(actual.merged_window == expected.merged_window)
+    assert_eq(actual.retired_windows.length(), expected.retired_windows.length())
+    for i = 0; i < actual.retired_windows.length(); i = i + 1 {
+      assert_true(actual.retired_windows[i] == expected.retired_windows[i])
+    }
+  }
+  let dup = session_fixture(2, 4)
+  let input = [dup, session_fixture(4, 4), dup, session_fixture(20, 21)]
+  let actual = SessionWindowMerger::merge(input, session_fixture(0, 2))
+  assert_eq(actual.retired_windows.length(), 3)
+  assert_true(actual.retired_windows[0] == dup)
+  assert_true(actual.retired_windows[1] == input[1])
+  assert_true(actual.retired_windows[2] == dup)
+}
+
+///|
+test "reverse bridge chain does not require repeated full scans" {
+  let n = 512
+  let existing : Array[TimeWindow] = []
+  for i = n; i > 0; i = i - 1 {
+    existing.push(session_fixture(i, i + 1))
+  }
+  let (result, work) = merge_with_work(existing, session_fixture(0, 1))
+  println("Reverse session chain work: " + work.to_string())
+  assert_true(result.merged_window == session_fixture(0, n + 1))
+  assert_eq(result.retired_windows.length(), n)
+  for i = 0; i < n; i = i + 1 {
+    assert_true(result.retired_windows[i] == existing[i])
+  }
+  assert_true(work <= 10000L)
+}
