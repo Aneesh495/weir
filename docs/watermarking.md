@@ -172,3 +172,5 @@ all raw timestamp constructors or other window arithmetic.
 ### Representable fixed-window endpoints
 
 For a positive period p, the event phase is ((t mod p) - (offset mod p)) mod p, with both residues normalized to [0,p). Subtracting reduced residues is safe in signed 64-bit arithmetic even when t-offset is not. A sliding window whose start is t-d contains the event exactly when 0 <= d < size. Iterate that distance by the positive slide, checking before its addition and before constructing each exact endpoint. At signed representation boundaries, omit only intervals whose start or end cannot be represented; do not clip intervals or wrap an end into the past. Nonpositive durations produce no intervals, and a session requires a representable t+gap. Tests use literal endpoint oracles at both signed extremes and ordinary hopping gaps. This contract concerns these assigners, not general timestamp/duration arithmetic.
+
+The native suite also enumerates 2,352 small signed cases over fixed widths, offsets, slides and timestamps, using linear enumeration of literal interval boundaries rather than the production residue formula.

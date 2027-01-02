@@ -242,3 +242,45 @@ test "invalid widths and nonoverlapping hopping gaps produce no windows" {
   assert_eq(regular.length(), 1)
   assert_eq(regular[0].get_start().to_micros(), 5L)
 }
+
+///|
+test "small signed window assignments match independent enumerated interval oracle" {
+  for size = 1; size <= 7; size = size + 1 {
+    for offset = -5; offset <= 5; offset = offset + 1 {
+      let assigner = TumblingEventTimeWindows::of_with_offset(@types.Duration::from_micros(size.to_int64()), @types.Duration::from_micros(offset.to_int64()))
+      for ts = -10; ts <= 10; ts = ts + 1 {
+        let actual = assigner.assign_windows(@types.Timestamp::from_micros(ts.to_int64()))
+        let expected : Array[Int64] = []
+        for k = -30; k <= 30; k = k + 1 {
+          let start = offset + k * size
+          if start <= ts && ts < start + size {
+            expected.push(start.to_int64())
+          }
+        }
+        assert_eq(actual.length(), expected.length())
+        for i = 0; i < expected.length(); i = i + 1 {
+          assert_eq(actual[i].get_start().to_micros(), expected[i])
+          assert_eq(actual[i].get_end().to_micros(), expected[i] + size.to_int64())
+        }
+      }
+    }
+    for slide = 1; slide <= 5; slide = slide + 1 {
+      let assigner = SlidingEventTimeWindows::of(@types.Duration::from_micros(size.to_int64()), @types.Duration::from_micros(slide.to_int64()))
+      for ts = -10; ts <= 10; ts = ts + 1 {
+        let actual = assigner.assign_windows(@types.Timestamp::from_micros(ts.to_int64()))
+        let expected : Array[Int64] = []
+        for k = -30; k <= 30; k = k + 1 {
+          let start = k * slide
+          if start <= ts && ts < start + size {
+            expected.push(start.to_int64())
+          }
+        }
+        assert_eq(actual.length(), expected.length())
+        for i = 0; i < expected.length(); i = i + 1 {
+          assert_eq(actual[i].get_start().to_micros(), expected[i])
+          assert_eq(actual[i].get_end().to_micros(), expected[i] + size.to_int64())
+        }
+      }
+    }
+  }
+}
