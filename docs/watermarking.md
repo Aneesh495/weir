@@ -174,3 +174,31 @@ all raw timestamp constructors or other window arithmetic.
 For a positive period p, the event phase is ((t mod p) - (offset mod p)) mod p, with both residues normalized to [0,p). Subtracting reduced residues is safe in signed 64-bit arithmetic even when t-offset is not. A sliding window whose start is t-d contains the event exactly when 0 <= d < size. Iterate that distance by the positive slide, checking before its addition and before constructing each exact endpoint. At signed representation boundaries, omit only intervals whose start or end cannot be represented; do not clip intervals or wrap an end into the past. Nonpositive durations produce no intervals, and a session requires a representable t+gap. Tests use literal endpoint oracles at both signed extremes and ordinary hopping gaps. This contract concerns these assigners, not general timestamp/duration arithmetic.
 
 The native suite also enumerates 2,352 small signed cases over fixed widths, offsets, slides and timestamps, using linear enumeration of literal interval boundaries rather than the production residue formula.
+
+### Session interval connected components
+
+For well-formed intervals, sort the original indices by (start,end) and
+sweep from left to right. A component's enclosing endpoint is the maximum
+end seen so far. If the next start is at most that endpoint, the interval
+touches or overlaps some member of the component and extends the same
+component. If its start is greater, no later start can reconnect to that
+component. Thus the sweep identifies exactly the transitive component of
+the incoming session. Mark indices in that component, then emit retired
+entries in their original order, preserving duplicate identities and
+touching zero-length endpoints. Inverted interval input retains the older
+fixed-point behavior rather than assuming an ordering contract it violates.
+
+The stable bottom-up merge sort costs O(n log n) work and O(n) auxiliary
+storage for n existing intervals plus the candidate. Component selection
+and original-order emission cost O(n). The former repeated scan took
+quadratic work for reverse-ordered chains. The private structural work
+counter counts initialization, sort emissions, sweep and output visits
+for the candidate, and initialization/full-pass/output visits for the
+baseline. On 512 contiguous reverse-ordered intervals, the native
+baseline visited 263,680 entries and the sweep recorded 7,181 work units
+(about 36.7x fewer), with the same enclosing interval and all 512 retired
+entries in original order. This is an algorithm-work comparison, not a
+wall-time benchmark. A separate graph reachability oracle covers 160
+mixed interval fixtures and explicit duplicate/touching controls.
+Existing state-consumer membership scans are unchanged; this result is
+not an end-to-end streaming operator complexity claim.
