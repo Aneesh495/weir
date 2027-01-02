@@ -174,10 +174,21 @@ pub fn SessionWindowMerger::update_window_list(
   existing : Array[TimeWindow],
   result : MergeResult,
 ) -> Array[TimeWindow] {
+  let (updated, _) = update_window_list_with_work(existing, result)
+  updated
+}
+
+///|
+fn update_window_list_with_work(
+  existing : Array[TimeWindow],
+  result : MergeResult,
+) -> (Array[TimeWindow], Int64) {
   let updated : Array[TimeWindow] = []
+  let mut work = 0L
   for i = 0; i < existing.length(); i = i + 1 {
     let mut was_retired = false
     for j = 0; j < result.retired_windows.length(); j = j + 1 {
+      work = work + 1L
       if existing[i] == result.retired_windows[j] {
         was_retired = true
         break
@@ -188,5 +199,5 @@ pub fn SessionWindowMerger::update_window_list(
     }
   }
   updated.push(result.merged_window)
-  updated
+  (updated, work)
 }

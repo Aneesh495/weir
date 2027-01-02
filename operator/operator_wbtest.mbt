@@ -605,3 +605,29 @@ test "temporal join retention is exact when cutoff would underflow" {
   }
   assert_eq(index, expected.length())
 }
+
+
+///|
+test "session merge keeps foreign keys and exact duplicate aggregate order" {
+  let op = WindowOperator::new_session("retirement", @types.Duration::from_seconds(1L))
+  let win = fn(start : Int64, end : Int64) {
+    @window.TimeWindow::new(@types.Timestamp::from_micros(start), @types.Timestamp::from_micros(end))
+  }
+  let a = win(1L, 3L)
+  let b = win(3L, 5L)
+  let d = win(20L, 21L)
+  op.active_windows.push({ key: "k", window: a, count: 2L, sum: 10000000000000000.0 })
+  op.active_windows.push({ key: "other", window: a, count: 9L, sum: 40.0 })
+  op.active_windows.push({ key: "k", window: b, count: 3L, sum: -10000000000000000.0 })
+  op.active_windows.push({ key: "k", window: a, count: 4L, sum: 3.0 })
+  op.active_windows.push({ key: "k", window: d, count: 8L, sum: -7.0 })
+  let merged = op.merge_session_state("k", win(0L, 1L))
+  assert_true(merged.window == win(0L, 5L))
+  assert_eq(merged.count, 9L)
+  assert_eq(merged.sum, 3.0)
+  assert_eq(op.active_windows.length(), 3)
+  assert_eq(op.active_windows[0].key, "other")
+  assert_eq(op.active_windows[0].count, 9L)
+  assert_true(op.active_windows[1].window == d)
+  assert_eq(op.active_windows[2].count, 9L)
+}
