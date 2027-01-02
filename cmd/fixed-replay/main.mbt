@@ -14,9 +14,9 @@ fn run_case(mode : String, codes : Array[Int], case_id : String) -> Unit {
   let tumbling = @window.TumblingEventTimeWindows::of(size)
   let sliding = @window.SlidingEventTimeWindows::of(size, @types.Duration::from_seconds(2L))
   let op = if mode == "t" {
-    @operator.WindowOperator::new("fixed_tumbling", fn(ts) { tumbling.assign_windows(ts) })
+    @operator.KeyedWindowOperator::new(fn(ts) { tumbling.assign_windows(ts) })
   } else {
-    @operator.WindowOperator::new("fixed_sliding", fn(ts) { sliding.assign_windows(ts) })
+    @operator.KeyedWindowOperator::new(fn(ts) { sliding.assign_windows(ts) })
   }
   let col = @operator.Collector::new()
   let times = [-3L, -1L, 0L, 2L, 5L, -1L, 2L, 4L, 10L]

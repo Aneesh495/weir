@@ -8,7 +8,7 @@ fn field(payload : @types.EventPayload, key : String) -> String {
 }
 
 ///|
-fn emit(op : @operator.WindowOperator, col : @operator.Collector, case_id : String, step : Int, record : @types.StreamRecord) -> Unit {
+fn emit(op : @operator.KeyedWindowOperator, col : @operator.Collector, case_id : String, step : Int, record : @types.StreamRecord) -> Unit {
   op.process_element(record, col)
   let rows = col.drain()
   let prefix = "SESSION|" + case_id + "|" + step.to_string() + "|"
@@ -26,7 +26,7 @@ fn emit(op : @operator.WindowOperator, col : @operator.Collector, case_id : Stri
 
 ///|
 fn run_case(codes : Array[Int], case_id : String) -> Unit {
-  let op = @operator.WindowOperator::new_session("offline_replay", @types.Duration::from_seconds(2L))
+  let op = @operator.KeyedWindowOperator::new_session(@types.Duration::from_seconds(2L))
   let col = @operator.Collector::new()
   let times = [0L, 2L, 4L, 1L, 2L, 4L, 6L]
   let values = [1L, 3L, 5L, 7L]
