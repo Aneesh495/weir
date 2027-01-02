@@ -405,3 +405,34 @@ test "retired membership preserves exact equality and bounded reverse-chain work
   }
   assert_true(work <= 16000L)
 }
+
+
+///|
+test "disjoint incoming sessions avoid sorting unrelated history" {
+  let n = 1024
+  let existing : Array[TimeWindow] = []
+  for i = n - 1; i >= 0; i = i - 1 {
+    existing.push(session_fixture(i * 4, i * 4 + 1))
+  }
+  let candidates = [session_fixture(-5, -1), session_fixture(n * 4 + 2, n * 4 + 3), session_fixture(2, 3)]
+  let mut worst = 0L
+  for candidate in candidates {
+    let (actual, work) = merge_with_work(existing, candidate)
+    let expected = session_component_oracle(existing, candidate)
+    assert_true(actual.merged_window == expected.merged_window)
+    assert_eq(actual.retired_windows.length(), 0)
+    assert_eq(expected.retired_windows.length(), 0)
+    worst = if work > worst { work } else { worst }
+  }
+  println("Disjoint session maximum structural work: " + worst.to_string())
+  assert_true(worst <= n.to_int64() + 2L)
+
+  // Touching and zero-length endpoints still use the exact connected component.
+  let candidate = session_fixture(1, 4)
+  let expected = session_component_oracle(existing, candidate)
+  let actual = SessionWindowMerger::merge(existing, candidate)
+  assert_true(actual.merged_window == expected.merged_window)
+  assert_eq(actual.retired_windows.length(), 2)
+  assert_true(actual.retired_windows[0] == expected.retired_windows[0])
+  assert_true(actual.retired_windows[1] == expected.retired_windows[1])
+}
