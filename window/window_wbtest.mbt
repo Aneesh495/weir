@@ -375,3 +375,33 @@ test "reverse bridge chain does not require repeated full scans" {
   }
   assert_true(work <= 10000L)
 }
+
+
+///|
+test "retired membership preserves exact equality and bounded reverse-chain work" {
+  let existing : Array[TimeWindow] = []
+  for i = 512; i > 0; i = i - 1 {
+    existing.push(session_fixture(i, i + 1))
+  }
+  let result = SessionWindowMerger::merge(existing, session_fixture(0, 1))
+  let (actual, work) = update_window_list_with_work(existing, result)
+  println("Retired membership work: " + work.to_string())
+  assert_eq(actual.length(), 1)
+  assert_true(actual[0] == session_fixture(0, 513))
+
+  // Manually built results need exact endpoint equality, not intersection.
+  let a = session_fixture(1, 5)
+  let b = session_fixture(1, 4)
+  let inverted = session_fixture(7, 3)
+  let c = session_fixture(4, 8)
+  let d = session_fixture(9, 10)
+  let input = [b, a, inverted, a, c, d, b, inverted]
+  let custom : MergeResult = { merged_window: session_fixture(-1, 12), retired_windows: [inverted, a, a] }
+  let kept = SessionWindowMerger::update_window_list(input, custom)
+  let wanted = [b, c, d, b, custom.merged_window]
+  assert_eq(kept.length(), wanted.length())
+  for i = 0; i < kept.length(); i = i + 1 {
+    assert_true(kept[i] == wanted[i])
+  }
+  assert_true(work <= 16000L)
+}

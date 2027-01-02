@@ -72,6 +72,7 @@ fn WindowOperator::merge_session_state(
     }
   }
   let merge = @window.SessionWindowMerger::merge(intervals, candidate)
+  let retired_membership = @window.SessionWindowMerger::retired_membership(merge)
   let combined : ActiveWindowState = {
     key,
     window: merge.merged_window,
@@ -81,16 +82,7 @@ fn WindowOperator::merge_session_state(
   let kept : Array[ActiveWindowState] = []
   for i = 0; i < self.active_windows.length(); i = i + 1 {
     let state = self.active_windows[i]
-    let mut retired = false
-    if state.key == key {
-      for j = 0; j < merge.retired_windows.length(); j = j + 1 {
-        if state.window == merge.retired_windows[j] {
-          retired = true
-          break
-        }
-      }
-    }
-    if retired {
+    if state.key == key && retired_membership(state.window) {
       combined.count = combined.count + state.count
       combined.sum = combined.sum + state.sum
     } else {
