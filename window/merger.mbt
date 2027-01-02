@@ -43,13 +43,25 @@ fn merge_with_work(
   if candidate.start > candidate.end {
     return merge_unordered_with_work(existing, candidate)
   }
-  let windows : Array[TimeWindow] = []
-  let mut order : Array[Int] = []
+  // A disconnected candidate has no incident edge in the interval graph.
+  // Validate the inputs and prove that fact before allocating sort buffers.
   let mut work = 0L
-  for i = 0; i < existing.length(); i = i + 1 {
-    if existing[i].start > existing[i].end {
+  let mut touches = false
+  for win in existing {
+    work = work + 1L
+    if win.start > win.end {
       return merge_unordered_with_work(existing, candidate)
     }
+    if candidate.start <= win.end && win.start <= candidate.end {
+      touches = true
+    }
+  }
+  if !touches {
+    return ({ merged_window: candidate, retired_windows: [] }, work)
+  }
+  let windows : Array[TimeWindow] = []
+  let mut order : Array[Int] = []
+  for i = 0; i < existing.length(); i = i + 1 {
     windows.push(existing[i])
     order.push(i)
     work = work + 1L

@@ -239,3 +239,25 @@ or end-to-end throughput measurement. Permanent controls also cover
 duplicate and inverted caller-constructed retirement identities, other-key
 states with identical endpoints, a cancellation-sensitive aggregate sum in
 original order, and the existing detached session-replay oracle.
+
+### Disconnected session insertion
+
+Before allocating a sort buffer, scan the existing intervals once, validating
+both endpoints and testing whether the incoming interval has an incident edge
+in the closed-overlap graph: candidate.start <= existing.end and
+existing.start <= candidate.end. If no such edge exists, the candidate is an
+isolated vertex. A path from it to another interval must start with an
+incident edge, so no transitive chain can retire an existing interval.
+Return the candidate unchanged and an empty retirement list. Inverted bounds
+still use the legacy fixed-point implementation. Any touching interval,
+including a zero-length endpoint, continues through the existing exact
+component sweep.
+
+For n well-formed existing intervals, this disconnected path needs exactly n
+structural visits and constant auxiliary space, rather than sorting n+1
+interval indices. A connected candidate adds at most one linear validation
+pass to the previous O(n log n) path. Native fixtures cover insertion before,
+after and in an interior gap of 1,024 disjoint, reverse-ordered intervals and
+compare against independent graph reachability. The window operator still
+scans its active state by key; this improvement is specific to the actual
+session component merge and does not establish an end-to-end throughput gain.
