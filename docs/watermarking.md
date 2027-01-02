@@ -202,3 +202,40 @@ wall-time benchmark. A separate graph reachability oracle covers 160
 mixed interval fixtures and explicit duplicate/touching controls.
 Existing state-consumer membership scans are unchanged; this result is
 not an end-to-end streaming operator complexity claim.
+
+
+## Exact retirement membership after session closure
+
+A session merge identifies the transitive component of intervals that touch
+or overlap the arriving interval, and returns the retired identities in
+original active-list order. The consumer must not equate interval intersection
+with identity: two different end times can overlap or share a start without
+being equal, and callers can construct a MergeResult with duplicate or
+inverted intervals.
+
+The retirement index copies those identities and stably sorts by the
+lexicographic pair (start, end). This ordering agrees with exact TimeWindow
+equality even for inverted bounds. Binary search maintains a half-open
+candidate range [lo, hi); each comparison discards the half that cannot
+contain the requested pair. A successful equality test is the only way to
+declare an interval retired. Duplicate retired identities need not be removed:
+membership is a Boolean predicate, while the original active list determines
+the number and order of removed state entries.
+
+For k retired windows and n active windows, the copied index costs O(k log k)
+work and O(k) auxiliary storage, and each lookup costs O(log k) worst-case
+visits. The original O(n k) scan is replaced by O(k log k + n log k).
+The keyed state collector applies the key check before membership and still
+accumulates count and sum in the original active order. Thus neither a
+foreign key with the same endpoints nor repeated active identities alter
+the aggregation semantics. In particular, floating-point sums are not
+reassociated by sorting.
+
+The native 512-window reverse-chain control counted 131,328 entry
+comparisons in the original membership pass and 9,227 structural work units
+after indexing (including copies, merge passes and binary-search visits).
+The result is identical. This is a work-count comparison, not a wall-clock
+or end-to-end throughput measurement. Permanent controls also cover
+duplicate and inverted caller-constructed retirement identities, other-key
+states with identical endpoints, a cancellation-sensitive aggregate sum in
+original order, and the existing detached session-replay oracle.
