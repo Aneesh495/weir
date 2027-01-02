@@ -170,3 +170,117 @@ test "session closure absorbs transitive neighbours independent of input order" 
     assert_true(kept[1] == expected)
   }
 }
+
+ 
+///|
+test "tumbling offset residues survive the signed timestamp range" {
+  let size = @types.Duration::from_micros(10L)
+  let positive = TumblingEventTimeWindows::of_with_offset(size, @types.Duration::from_micros(-100L))
+  let high = @types.Timestamp::from_micros(9223372036854775787L)
+  let windows = positive.assign_windows(high)
+  assert_eq(windows.length(), 1)
+  assert_eq(windows[0].get_start().to_micros(), 9223372036854775780L)
+  assert_eq(windows[0].get_end().to_micros(), 9223372036854775790L)
+  assert_true(windows[0].covers(high))
+  let negative = TumblingEventTimeWindows::of_with_offset(size, @types.Duration::from_micros(100L))
+  let low = @types.Timestamp::from_micros(-9223372036854775788L)
+  let windows = negative.assign_windows(low)
+  assert_eq(windows.length(), 1)
+  assert_eq(windows[0].get_start().to_micros(), -9223372036854775790L)
+  assert_eq(windows[0].get_end().to_micros(), -9223372036854775780L)
+  assert_true(windows[0].covers(low))
+}
+
+///|
+test "sliding windows near minimum retain representable overlapping intervals" {
+  let min = -9223372036854775807L - 1L
+  let assigner = SlidingEventTimeWindows::of(@types.Duration::from_micros(10L), @types.Duration::from_micros(4L))
+  let ts = @types.Timestamp::from_micros(min + 8L)
+  let windows = assigner.assign_windows(ts)
+  assert_eq(windows.length(), 3)
+  for i = 0; i < windows.length(); i = i + 1 {
+    assert_eq(windows[i].get_start().to_micros(), min + i.to_int64() * 4L)
+    assert_eq(windows[i].get_end().to_micros(), min + i.to_int64() * 4L + 10L)
+    assert_true(windows[i].covers(ts))
+  }
+}
+
+///|
+test "sliding windows near maximum omit only unrepresentable endpoints" {
+  let max = 9223372036854775807L
+  let assigner = SlidingEventTimeWindows::of(@types.Duration::from_micros(10L), @types.Duration::from_micros(4L))
+  let ts = @types.Timestamp::from_micros(max - 2L)
+  let windows = assigner.assign_windows(ts)
+  assert_eq(windows.length(), 1)
+  assert_eq(windows[0].get_start().to_micros(), max - 11L)
+  assert_eq(windows[0].get_end().to_micros(), max - 1L)
+  assert_true(windows[0].covers(ts))
+}
+
+///|
+test "unrepresentable tumbling and session end cannot wrap backwards" {
+  let ts = @types.Timestamp::from_micros(9223372036854775806L)
+  let size = @types.Duration::from_micros(10L)
+  assert_eq(TumblingEventTimeWindows::of(size).assign_windows(ts).length(), 0)
+  assert_eq(SessionEventTimeWindows::with_gap(size).assign_windows(ts).length(), 0)
+}
+
+///|
+test "invalid widths and nonoverlapping hopping gaps produce no windows" {
+  let ts = @types.Timestamp::from_micros(7L)
+  let zero = @types.Duration::from_micros(0L)
+  let negative = @types.Duration::from_micros(-1L)
+  let size = @types.Duration::from_micros(3L)
+  let slide = @types.Duration::from_micros(5L)
+  assert_eq(TumblingEventTimeWindows::of(zero).assign_windows(ts).length(), 0)
+  assert_eq(TumblingEventTimeWindows::of(negative).assign_windows(ts).length(), 0)
+  assert_eq(SlidingEventTimeWindows::of(size, zero).assign_windows(ts).length(), 0)
+  assert_eq(SlidingEventTimeWindows::of(negative, slide).assign_windows(ts).length(), 0)
+  assert_eq(SessionEventTimeWindows::with_gap(negative).assign_windows(ts).length(), 0)
+  assert_eq(SlidingEventTimeWindows::of(size, slide).assign_windows(@types.Timestamp::from_micros(8L)).length(), 0)
+  let regular = SlidingEventTimeWindows::of(size, slide).assign_windows(ts)
+  assert_eq(regular.length(), 1)
+  assert_eq(regular[0].get_start().to_micros(), 5L)
+}
+
+///|
+test "small signed window assignments match independent enumerated interval oracle" {
+  for size = 1; size <= 7; size = size + 1 {
+    for offset = -5; offset <= 5; offset = offset + 1 {
+      let assigner = TumblingEventTimeWindows::of_with_offset(@types.Duration::from_micros(size.to_int64()), @types.Duration::from_micros(offset.to_int64()))
+      for ts = -10; ts <= 10; ts = ts + 1 {
+        let actual = assigner.assign_windows(@types.Timestamp::from_micros(ts.to_int64()))
+        let expected : Array[Int64] = []
+        for k = -30; k <= 30; k = k + 1 {
+          let start = offset + k * size
+          if start <= ts && ts < start + size {
+            expected.push(start.to_int64())
+          }
+        }
+        assert_eq(actual.length(), expected.length())
+        for i = 0; i < expected.length(); i = i + 1 {
+          assert_eq(actual[i].get_start().to_micros(), expected[i])
+          assert_eq(actual[i].get_end().to_micros(), expected[i] + size.to_int64())
+        }
+      }
+    }
+    for slide = 1; slide <= 5; slide = slide + 1 {
+      let assigner = SlidingEventTimeWindows::of(@types.Duration::from_micros(size.to_int64()), @types.Duration::from_micros(slide.to_int64()))
+      for ts = -10; ts <= 10; ts = ts + 1 {
+        let actual = assigner.assign_windows(@types.Timestamp::from_micros(ts.to_int64()))
+        let expected : Array[Int64] = []
+        for k = -30; k <= 30; k = k + 1 {
+          let start = k * slide
+          if start <= ts && ts < start + size {
+            expected.push(start.to_int64())
+          }
+        }
+        assert_eq(actual.length(), expected.length())
+        for i = 0; i < expected.length(); i = i + 1 {
+          assert_eq(actual[i].get_start().to_micros(), expected[i])
+          assert_eq(actual[i].get_end().to_micros(), expected[i] + size.to_int64())
+        }
+      }
+    }
+  }
+}
