@@ -18,6 +18,7 @@ EXPECTED = [
     "moon.mod",
     "moon.pkg",
     "operator/join.mbt",
+    "operator/keyed_window.mbt",
     "operator/moon.pkg",
     "operator/operator_wbtest.mbt",
     "operator/sink.mbt",

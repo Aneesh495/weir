@@ -134,11 +134,7 @@ pub fn WindowOperator::process_element(
       return
     }
     let windows = (self.assigner)(record.get_timestamp())
-    let val_dbl = match record.get_payload() {
-      @types.EventPayload::DoublePayload(d) => d
-      @types.EventPayload::IntPayload(i) => i.to_double()
-      _ => 1.0
-    }
+    let val_dbl = window_value(record)
 
     for i = 0; i < windows.length(); i = i + 1 {
       let win = windows[i]
@@ -166,20 +162,7 @@ pub fn WindowOperator::process_element(
       let w = self.active_windows[i]
       if wm.get_timestamp() >= w.window.get_end() {
         // Window is complete: emit aggregated summary record
-        let summary_entries = [
-          ("count", @types.EventPayload::int(w.count)),
-          ("sum", @types.EventPayload::double(w.sum)),
-          ("window_start", @types.EventPayload::int(w.window.get_start().to_millis())),
-          ("window_end", @types.EventPayload::int(w.window.get_end().to_millis())),
-        ]
-        let out_payload = @types.EventPayload::map(summary_entries)
-        let out_record = @types.StreamRecord::data(
-          w.key,
-          w.window.get_end(),
-          out_payload,
-        )
-        self.metrics.record_out()
-        out.collect(out_record)
+        emit_window(w, self.metrics, out)
       } else {
         remaining.push(w)
       }
@@ -204,4 +187,31 @@ pub fn WindowOperator::process_element(
 /// Returns count of active windows currently in memory.
 pub fn WindowOperator::active_window_count(self : WindowOperator) -> Int {
   self.active_windows.length()
+}
+
+///|
+fn window_value(record : @types.StreamRecord) -> Double {
+  match record.get_payload() {
+    @types.EventPayload::DoublePayload(d) => d
+    @types.EventPayload::IntPayload(i) => i.to_double()
+    _ => 1.0
+  }
+}
+
+///|
+fn emit_window(w : ActiveWindowState, metrics : OperatorMetrics, out : Collector) -> Unit {
+  let summary_entries = [
+    ("count", @types.EventPayload::int(w.count)),
+    ("sum", @types.EventPayload::double(w.sum)),
+    ("window_start", @types.EventPayload::int(w.window.get_start().to_millis())),
+    ("window_end", @types.EventPayload::int(w.window.get_end().to_millis())),
+  ]
+  let out_payload = @types.EventPayload::map(summary_entries)
+  let out_record = @types.StreamRecord::data(
+    w.key,
+    w.window.get_end(),
+    out_payload,
+  )
+  metrics.record_out()
+  out.collect(out_record)
 }

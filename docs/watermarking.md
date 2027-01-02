@@ -261,3 +261,30 @@ after and in an interior gap of 1,024 disjoint, reverse-ordered intervals and
 compare against independent graph reachability. The window operator still
 scans its active state by key; this improvement is specific to the actual
 session component merge and does not establish an end-to-end throughput gain.
+
+
+### Encapsulated keyed active windows
+
+The replay entrypoints use KeyedWindowOperator, while the public legacy
+WindowOperator retains its exposed active-window array. The keyed operator
+maintains private per-key arrays in encounter order. Only the matching key
+is consulted during arrival. Fixed-window updates preserve the original
+sequence identity; a new or merged session receives a fresh monotonic
+identity. At watermark, visiting all active buckets and sorting completed
+entries by identity restores the global order of the former flat list.
+Aggregation never occurs in sorted order, preserving floating-point
+association and duplicate encounter semantics. Empty keys are discarded.
+The rare signed counter exhaustion compacts all live identities in their
+original relative order before assigning another identity. An empty state
+resets the counter.
+
+For N total active windows, k matching-key windows and F completed windows,
+arrival lookup visits O(k) entries (plus session component/membership work),
+instead of O(N). Watermark work is O(N + F log F), with O(N) retained state
+and O(F) sorting scratch. This deliberately trades watermark sorting for
+bounded unrelated-key arrival work; a single hot key still has O(k) scans.
+The probe counter counts only actual data-arrival bucket visits, not hash
+cost, sorting, component work or wall time. Native controls compare full
+ordered outputs with the original operator for 4,096 unrelated keys, repeated
+hot-key values and forced sequence compaction; the existing fixed/session
+replay oracles separately check externally visible event-time behavior.

@@ -631,3 +631,44 @@ test "session merge keeps foreign keys and exact duplicate aggregate order" {
   assert_true(op.active_windows[1].window == d)
   assert_eq(op.active_windows[2].count, 9L)
 }
+
+///|
+test "keyed operator isolates unrelated windows and preserves global output order" {
+  for mode = 0; mode < 2; mode = mode + 1 {
+    let gap = @types.Duration::from_seconds(2L)
+    let assigner = @window.TumblingEventTimeWindows::of(gap)
+    let legacy = if mode == 0 { WindowOperator::new("old", fn(ts) { assigner.assign_windows(ts) }) } else { WindowOperator::new_session("old", gap) }
+    let keyed = if mode == 0 { KeyedWindowOperator::new(fn(ts) { assigner.assign_windows(ts) }) } else { KeyedWindowOperator::new_session(gap) }
+    let a = Collector::new()
+    let b = Collector::new()
+    for i = 0; i < 4096; i = i + 1 {
+      let r = @types.StreamRecord::data(i.to_string(), @types.Timestamp::from_seconds(0L), @types.EventPayload::int(1L))
+      legacy.process_element(r, a)
+      keyed.process_element(r, b)
+    }
+    assert_eq(keyed.probe_count(), 0L)
+    for value in [10000000000000000.0, -10000000000000000.0, 3.0] {
+      let r = @types.StreamRecord::data("7", @types.Timestamp::from_seconds(1L), @types.EventPayload::double(value))
+      legacy.process_element(r, a)
+      keyed.process_element(r, b)
+    }
+    assert_eq(keyed.probe_count(), if mode == 0 { 3L } else { 6L })
+    // Exercise rare counter compaction with nonempty interleaved buckets.
+    keyed.next_order = 9223372036854775807L
+    let r = @types.StreamRecord::data("new", @types.Timestamp::from_seconds(0L), @types.EventPayload::int(9L))
+    legacy.process_element(r, a)
+    keyed.process_element(r, b)
+    for ts in [2L, 2L, 3L, 4L] {
+      let mark = @types.StreamRecord::watermark(@types.Timestamp::from_seconds(ts))
+      legacy.process_element(mark, a)
+      keyed.process_element(mark, b)
+      let expected = a.drain()
+      let actual = b.drain()
+      assert_eq(actual.length(), expected.length())
+      for i = 0; i < expected.length(); i = i + 1 { assert_true(actual[i] == expected[i]) }
+      assert_eq(keyed.active_window_count(), legacy.active_window_count())
+    }
+    assert_eq(keyed.active_window_count(), 0)
+    assert_eq(keyed.next_order, 0L)
+  }
+}
