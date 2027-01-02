@@ -170,3 +170,57 @@ test "session closure absorbs transitive neighbours independent of input order" 
     assert_true(kept[1] == expected)
   }
 }
+
+ 
+///|
+test "tumbling offset residues survive the signed timestamp range" {
+  let size = @types.Duration::from_micros(10L)
+  let positive = TumblingEventTimeWindows::of_with_offset(size, @types.Duration::from_micros(-100L))
+  let high = @types.Timestamp::from_micros(9223372036854775787L)
+  let windows = positive.assign_windows(high)
+  assert_eq(windows.length(), 1)
+  assert_eq(windows[0].get_start().to_micros(), 9223372036854775780L)
+  assert_eq(windows[0].get_end().to_micros(), 9223372036854775790L)
+  assert_true(windows[0].covers(high))
+  let negative = TumblingEventTimeWindows::of_with_offset(size, @types.Duration::from_micros(100L))
+  let low = @types.Timestamp::from_micros(-9223372036854775788L)
+  let windows = negative.assign_windows(low)
+  assert_eq(windows.length(), 1)
+  assert_eq(windows[0].get_start().to_micros(), -9223372036854775790L)
+  assert_eq(windows[0].get_end().to_micros(), -9223372036854775780L)
+  assert_true(windows[0].covers(low))
+}
+
+///|
+test "sliding windows near minimum retain representable overlapping intervals" {
+  let min = -9223372036854775807L - 1L
+  let assigner = SlidingEventTimeWindows::of(@types.Duration::from_micros(10L), @types.Duration::from_micros(4L))
+  let ts = @types.Timestamp::from_micros(min + 8L)
+  let windows = assigner.assign_windows(ts)
+  assert_eq(windows.length(), 3)
+  for i = 0; i < windows.length(); i = i + 1 {
+    assert_eq(windows[i].get_start().to_micros(), min + i.to_int64() * 4L)
+    assert_eq(windows[i].get_end().to_micros(), min + i.to_int64() * 4L + 10L)
+    assert_true(windows[i].covers(ts))
+  }
+}
+
+///|
+test "sliding windows near maximum omit only unrepresentable endpoints" {
+  let max = 9223372036854775807L
+  let assigner = SlidingEventTimeWindows::of(@types.Duration::from_micros(10L), @types.Duration::from_micros(4L))
+  let ts = @types.Timestamp::from_micros(max - 2L)
+  let windows = assigner.assign_windows(ts)
+  assert_eq(windows.length(), 1)
+  assert_eq(windows[0].get_start().to_micros(), max - 11L)
+  assert_eq(windows[0].get_end().to_micros(), max - 1L)
+  assert_true(windows[0].covers(ts))
+}
+
+///|
+test "unrepresentable tumbling and session end cannot wrap backwards" {
+  let ts = @types.Timestamp::from_micros(9223372036854775806L)
+  let size = @types.Duration::from_micros(10L)
+  assert_eq(TumblingEventTimeWindows::of(size).assign_windows(ts).length(), 0)
+  assert_eq(SessionEventTimeWindows::with_gap(size).assign_windows(ts).length(), 0)
+}
