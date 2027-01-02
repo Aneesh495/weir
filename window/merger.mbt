@@ -30,17 +30,124 @@ pub fn SessionWindowMerger::merge(
   existing : Array[TimeWindow],
   candidate : TimeWindow,
 ) -> MergeResult {
+  let (result, _) = merge_with_work(existing, candidate)
+  result
+}
+
+///|
+fn merge_with_work(
+  existing : Array[TimeWindow],
+  candidate : TimeWindow,
+) -> (MergeResult, Int64) {
+  // Retain the previous behavior for malformed/inverted intervals.
+  if candidate.start > candidate.end {
+    return merge_unordered_with_work(existing, candidate)
+  }
+  let windows : Array[TimeWindow] = []
+  let mut order : Array[Int] = []
+  let mut work = 0L
+  for i = 0; i < existing.length(); i = i + 1 {
+    if existing[i].start > existing[i].end {
+      return merge_unordered_with_work(existing, candidate)
+    }
+    windows.push(existing[i])
+    order.push(i)
+    work = work + 1L
+  }
+  let candidate_idx = existing.length()
+  windows.push(candidate)
+  order.push(candidate_idx)
+  work = work + 1L
+  let n = windows.length()
+
+  // Stable bottom-up mergesort on indices, keeping input identity.
+  let mut width = 1
+  while width < n {
+    let next : Array[Int] = []
+    let mut left = 0
+    while left < n {
+      let middle = if width > n - left { n } else { left + width }
+      let stop = if width > n - middle { n } else { middle + width }
+      let mut i = left
+      let mut j = middle
+      while i < middle || j < stop {
+        if j >= stop || (i < middle && windows[order[i]] <= windows[order[j]]) {
+          next.push(order[i])
+          i = i + 1
+        } else {
+          next.push(order[j])
+          j = j + 1
+        }
+        work = work + 1L
+      }
+      left = stop
+    }
+    order = next
+    width = if width > n - width { n } else { width * 2 }
+  }
+
+  // A sorted interval component ends at the first strictly disjoint start.
+  // Touching intervals and equal zero-length endpoints belong together.
+  let mut component_start = 0
+  let mut component_stop = n
+  let mut current = windows[order[0]]
+  let mut contains_candidate = order[0] == candidate_idx
+  work = work + 1L
+  for i = 1; i < n; i = i + 1 {
+    let win = windows[order[i]]
+    work = work + 1L
+    if win.start <= current.end {
+      current = current.merge(win)
+      contains_candidate = contains_candidate || order[i] == candidate_idx
+    } else {
+      if contains_candidate {
+        component_stop = i
+        break
+      }
+      component_start = i
+      current = win
+      contains_candidate = order[i] == candidate_idx
+    }
+  }
+
+  // Restore the original order and multiplicity, not sorted retirement order.
+  let absorbed = FixedArray::make(existing.length(), false)
+  for i = component_start; i < component_stop; i = i + 1 {
+    let idx = order[i]
+    if idx != candidate_idx {
+      absorbed[idx] = true
+    }
+    work = work + 1L
+  }
+  let retired : Array[TimeWindow] = []
+  for i = 0; i < existing.length(); i = i + 1 {
+    if absorbed[i] {
+      retired.push(existing[i])
+    }
+    work = work + 1L
+  }
+  ({ merged_window: current, retired_windows: retired }, work)
+}
+
+///|
+fn merge_unordered_with_work(
+  existing : Array[TimeWindow],
+  candidate : TimeWindow,
+) -> (MergeResult, Int64) {
+  let mut work = 0L
   let mut current = candidate
   // The candidate may bridge a neighbour that was examined earlier.
   // Expand to a fixed point, then emit retired entries in original order.
   let absorbed : Array[Bool] = []
   for i = 0; i < existing.length(); i = i + 1 {
+    work = work + 1L
     absorbed.push(false)
   }
   let mut changed = true
   while changed {
     changed = false
     for i = 0; i < existing.length(); i = i + 1 {
+      work = work + 1L
       if !absorbed[i] {
         let win = existing[i]
         if current.intersects(win) || current.end == win.start || win.end == current.start {
@@ -53,11 +160,12 @@ pub fn SessionWindowMerger::merge(
   }
   let retired : Array[TimeWindow] = []
   for i = 0; i < existing.length(); i = i + 1 {
+    work = work + 1L
     if absorbed[i] {
       retired.push(existing[i])
     }
   }
-  { merged_window: current, retired_windows: retired }
+  ({ merged_window: current, retired_windows: retired }, work)
 }
 
 ///|
