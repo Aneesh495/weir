@@ -4,6 +4,28 @@
 /// Implements tumbling, sliding (hopping), and session window allocation strategies.
 
 ///|
+// Reduce both operands before subtracting: a signed timestamp minus an
+// offset can exceed Int64 even when its phase is representable.
+fn phase_residue(timestamp : Int64, offset : Int64, period : Int64) -> Int64 {
+  let a = timestamp % period
+  let b = offset % period
+  let left = if a < 0L { a + period } else { a }
+  let right = if b < 0L { b + period } else { b }
+  let rem = left - right
+  if rem < 0L { rem + period } else { rem }
+}
+
+///|
+fn minimum_epoch() -> Int64 {
+  -9223372036854775807L - 1L
+}
+
+///|
+fn maximum_epoch() -> Int64 {
+  9223372036854775807L
+}
+
+///|
 /// Assigns events to fixed-size, non-overlapping tumbling windows.
 pub struct TumblingEventTimeWindows {
   size : @types.Duration
@@ -37,11 +59,17 @@ pub fn TumblingEventTimeWindows::assign_windows(
   let off = self.offset.to_micros()
   let sz = self.size.to_micros()
 
-  let mut rem = (ts - off) % sz
-  if rem < 0L {
-    rem = rem + sz
+  if sz <= 0L {
+    return []
+  }
+  let rem = phase_residue(ts, off, sz)
+  if ts < minimum_epoch() + rem {
+    return []
   }
   let start_micros = ts - rem
+  if start_micros > maximum_epoch() - sz {
+    return []
+  }
   let end_micros = start_micros + sz
 
   [
@@ -80,23 +108,32 @@ pub fn SlidingEventTimeWindows::assign_windows(
   let slide_sz = self.slide.to_micros()
   let win_sz = self.size.to_micros()
 
-  let mut rem = (ts - off) % slide_sz
-  if rem < 0L {
-    rem = rem + slide_sz
+  if slide_sz <= 0L || win_sz <= 0L {
+    return []
   }
-  let last_start = ts - rem
-
   let windows : Array[TimeWindow] = []
-  let mut current_start = last_start
-  while current_start > ts - win_sz {
-    let current_end = current_start + win_sz
-    windows.push(
-      TimeWindow::new(
-        @types.Timestamp::from_micros(current_start),
-        @types.Timestamp::from_micros(current_end),
-      ),
-    )
-    current_start = current_start - slide_sz
+  // Enumerate distance from the event, not the possibly overflowing
+  // lower limit ts - win_sz. d < size is exactly half-open membership.
+  let mut distance = phase_residue(ts, off, slide_sz)
+  while distance < win_sz {
+    if ts < minimum_epoch() + distance {
+      break
+    }
+    let start = ts - distance
+    if start <= maximum_epoch() - win_sz {
+      windows.push(
+        TimeWindow::new(
+          @types.Timestamp::from_micros(start),
+          @types.Timestamp::from_micros(start + win_sz),
+        ),
+      )
+    }
+    // Earlier windows can have valid end points even when the latest
+    // candidate does not. Stop before the distance addition can wrap.
+    if slide_sz >= win_sz - distance {
+      break
+    }
+    distance = distance + slide_sz
   }
 
   // Reverse so windows are returned in chronological start order
@@ -127,5 +164,10 @@ pub fn SessionEventTimeWindows::assign_windows(
   self : SessionEventTimeWindows,
   timestamp : @types.Timestamp,
 ) -> Array[TimeWindow] {
-  [TimeWindow::new(timestamp, timestamp.add_duration(self.inactivity_gap))]
+  let gap = self.inactivity_gap.to_micros()
+  let ts = timestamp.to_micros()
+  if gap <= 0L || ts > maximum_epoch() - gap {
+    return []
+  }
+  [TimeWindow::new(timestamp, @types.Timestamp::from_micros(ts + gap))]
 }

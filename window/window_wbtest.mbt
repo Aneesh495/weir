@@ -224,3 +224,21 @@ test "unrepresentable tumbling and session end cannot wrap backwards" {
   assert_eq(TumblingEventTimeWindows::of(size).assign_windows(ts).length(), 0)
   assert_eq(SessionEventTimeWindows::with_gap(size).assign_windows(ts).length(), 0)
 }
+
+///|
+test "invalid widths and nonoverlapping hopping gaps produce no windows" {
+  let ts = @types.Timestamp::from_micros(7L)
+  let zero = @types.Duration::from_micros(0L)
+  let negative = @types.Duration::from_micros(-1L)
+  let size = @types.Duration::from_micros(3L)
+  let slide = @types.Duration::from_micros(5L)
+  assert_eq(TumblingEventTimeWindows::of(zero).assign_windows(ts).length(), 0)
+  assert_eq(TumblingEventTimeWindows::of(negative).assign_windows(ts).length(), 0)
+  assert_eq(SlidingEventTimeWindows::of(size, zero).assign_windows(ts).length(), 0)
+  assert_eq(SlidingEventTimeWindows::of(negative, slide).assign_windows(ts).length(), 0)
+  assert_eq(SessionEventTimeWindows::with_gap(negative).assign_windows(ts).length(), 0)
+  assert_eq(SlidingEventTimeWindows::of(size, slide).assign_windows(@types.Timestamp::from_micros(8L)).length(), 0)
+  let regular = SlidingEventTimeWindows::of(size, slide).assign_windows(ts)
+  assert_eq(regular.length(), 1)
+  assert_eq(regular[0].get_start().to_micros(), 5L)
+}
