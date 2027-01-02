@@ -30,17 +30,29 @@ pub fn SessionWindowMerger::merge(
   existing : Array[TimeWindow],
   candidate : TimeWindow,
 ) -> MergeResult {
+  let (result, _) = merge_with_work(existing, candidate)
+  result
+}
+
+///|
+fn merge_with_work(
+  existing : Array[TimeWindow],
+  candidate : TimeWindow,
+) -> (MergeResult, Int64) {
+  let mut work = 0L
   let mut current = candidate
   // The candidate may bridge a neighbour that was examined earlier.
   // Expand to a fixed point, then emit retired entries in original order.
   let absorbed : Array[Bool] = []
   for i = 0; i < existing.length(); i = i + 1 {
+    work = work + 1L
     absorbed.push(false)
   }
   let mut changed = true
   while changed {
     changed = false
     for i = 0; i < existing.length(); i = i + 1 {
+      work = work + 1L
       if !absorbed[i] {
         let win = existing[i]
         if current.intersects(win) || current.end == win.start || win.end == current.start {
@@ -53,11 +65,12 @@ pub fn SessionWindowMerger::merge(
   }
   let retired : Array[TimeWindow] = []
   for i = 0; i < existing.length(); i = i + 1 {
+    work = work + 1L
     if absorbed[i] {
       retired.push(existing[i])
     }
   }
-  { merged_window: current, retired_windows: retired }
+  ({ merged_window: current, retired_windows: retired }, work)
 }
 
 ///|
